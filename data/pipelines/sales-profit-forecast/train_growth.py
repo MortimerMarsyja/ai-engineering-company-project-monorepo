@@ -42,7 +42,7 @@ def prepare_growth_dataset(csv_path: Path | str | None = None) -> pd.DataFrame:
     return drop_rows_without_full_growth_history(featured)
 
 
-def tune_growth_hyperparameters(train_df: pd.DataFrame, n_splits: int = 4) -> dict:
+def tune_growth_hyperparameters(train_df: pd.DataFrame, n_splits: int = 5) -> dict:
     """Same `TimeSeriesSplit`/`GridSearchCV` approach as `train.tune_hyperparameters`,
     scored on the growth rate itself (not the reconstructed revenue) —
     tuning must never see the test set either way.

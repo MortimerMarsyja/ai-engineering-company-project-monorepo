@@ -38,8 +38,10 @@ fabricating a profit number from mismatched data.
 | `forecast.py` | 12-month **recursive** forecast beyond the known data, using the absolute-revenue model — a materially different, harder regime than `evaluate.py`'s one-month-ahead test (see its docstring). |
 | `visualize.py` | The 7 requested charts plus a 3-way model comparison chart, each returning a `Figure` (never calls `plt.show()`). |
 | `pipeline.py` | End-to-end orchestration: trains both models, compares them, forecasts with whichever wins, writes all artifacts to `data/process/sales-profit-forecast/`. |
+| `temporal_cv.py` | Reusable temporal cross-validation primitives: `TimeSeriesSplit`-based fold construction, fold-date audit tables, nested per-fold hyperparameter tuning + train/val MAE+RMSE (`evaluate_temporal_cv_nested`), the future-target leakage invariance check, and the temporal learning curve. |
+| `cv_report.py` | Runs `temporal_cv.py` end to end for both models (5 outer folds, 3 inner folds each) + the baseline, and writes the fold tables, leakage-check results, and the learning curve to `data/eval/` — see "Temporal cross-validation" below. |
 | `build_notebook.py` | Generates and executes `sales_forecast_analysis.ipynb` (the analysis notebook deliverable) from embedded cell source. |
-| `tests/` | Leakage checks (both models), data validation checks, metric unit tests, reconstruction-correctness check — no DB/network, pure functions. |
+| `tests/` | Leakage checks (both models), data validation checks, metric unit tests, reconstruction-correctness check, temporal-CV checks (`test_temporal_cv.py`: fold chronology, nested per-fold tuning, leakage invariance, no test-period contamination, deterministic learning curve) — no DB/network, pure functions. |
 
 ## Running it
 
@@ -48,8 +50,9 @@ cd data/pipelines/sales-profit-forecast
 uv sync   # once, installs this pipeline's own venv (pandas, scikit-learn, matplotlib, nbformat/nbclient)
 
 .venv/bin/python pipeline.py              # full run: train, evaluate, forecast, plots, metrics.json
+.venv/bin/python cv_report.py             # temporal CV report: fold tables, leakage checks, learning curve -> data/eval/
 .venv/bin/python build_notebook.py        # regenerates the executed notebook
-.venv/bin/python -m pytest tests/ -v      # 15 tests
+.venv/bin/python -m pytest tests/ -v      # 34 tests
 ```
 
 This pipeline is fully standalone (reads only a local CSV, no database) —
@@ -89,7 +92,115 @@ Train: calendar 2016-2023. Test: 2024-2025. In practice, the first 12 raw
 months (2016) are dropped before training because they lack a full
 `lag_12`, so the *usable* train window is 2017-2023 (84 rows) and test is
 2024-2025 (24 rows). The test set is never touched by `GridSearchCV`/
-`TimeSeriesSplit` tuning.
+`TimeSeriesSplit` tuning or by `cv_report.py`'s fold reporting below — it
+stays reserved for the final one-month-ahead evaluation in `evaluate.py`.
+
+## Temporal cross-validation
+
+`cv_report.py` (built on `temporal_cv.py`) validates and reports the
+training-period CV in more depth than the `GridSearchCV` tuning step
+alone. Artifacts land in `data/eval/` (tracked in git, regenerate with
+`.venv/bin/python cv_report.py`):
+
+- `cv_fold_metrics_revenue.csv` / `cv_fold_metrics_growth.csv` — one row
+  per fold: `train_start/end`, `train_n`, `val_start/end`, `val_n`,
+  `inner_n_splits`, `best_params` (that fold's own nested-CV choice, see
+  below), `train_mae/rmse`, `val_mae/rmse`.
+- `cv_fold_metrics_baseline.csv` — the seasonal-naive baseline scored on
+  the *same* folds/validation windows as the revenue model, for context.
+- `cv_summary.json` — mean ± standard deviation (sample std, `ddof=1`,
+  across the 5 folds) for both MAE and RMSE, both models, each fold's
+  `best_params_by_fold`, and the leakage-check result for each model.
+- `learning_curve_values.csv` / `learning_curve_aggregated.csv` /
+  `learning_curve.png` — see below.
+
+**Folds**: 5 `TimeSeriesSplit` folds over the training period only (84
+rows for the revenue model, 72 for the growth model — always ≥ `n_splits
++ 1`, so 5 valid folds are always achievable here; `make_folds` raises
+rather than silently building fewer/invalid ones if that ever stops being
+true). This dataset has exactly one row per month (`market` is constant),
+so there is no multi-entity date-alignment step to do — a positional
+`TimeSeriesSplit` is already a calendar-ordered split, 1:1. Every fold's
+training dates end strictly before its validation dates start
+(`assert_folds_are_chronological`); no gap beyond that is added, since
+there is no stated reporting delay for `revenue_usd` (unlike, say, a
+metric that needs a week to settle) — nothing in this dataset's monthly
+close process requires withholding a buffer between train and val months.
+
+**Hyperparameter tuning is nested** — tuned *inside* each outer fold,
+not once on the full training period and reused everywhere:
+`evaluate_temporal_cv_nested` runs `GridSearchCV` with its own inner
+`TimeSeriesSplit` (`inner_n_splits=3`) on each fold's own training rows
+only, before fitting that fold's model. Reusing one global `best_params`
+across every fold (the earlier, simpler approach) is itself a mild
+cross-fold leak: a global search's internal splits span the *entire*
+training period, so an early fold's chosen hyperparameters would already
+be influenced by later data its own validation window is supposed to be
+held out from. Each fold's own `best_params` is kept in
+`cv_fold_metrics_*.csv`/`cv_summary.json` rather than averaged away.
+
+**Trade-off, stated rather than hidden**: the earliest folds have very
+few training rows (12-14 here), so a 3-way inner `TimeSeriesSplit` over
+that is a small, noisy basis for a hyperparameter choice — visibly so in
+the fold table, where early-fold `best_params` jump around
+(`max_depth`/`n_estimators` vary fold to fold) far more than a single
+global search would ever show. This is the actual cost of closing the
+cross-fold leak on this small a dataset, not a bug: it is reported, not
+smoothed over.
+
+**Scenario**: this CV, like `evaluate.py`, scores the **walk-forward**
+regime — every validation row's lag/rolling features are built from
+already-realized real revenue, never a value predicted earlier in the
+same evaluation. The separate 12-month **recursive** forecast
+(`forecast.py` / `pipeline.py`'s `_forecast_with_growth_model`) is a
+different, harder regime and is intentionally not what this CV scores —
+seasonal-naive and both RandomForest models are compared on identical
+ground in both scenarios, just not mixed across them.
+
+**Leakage audit**: `future_target_invariance_check` mutates the dataset's
+last row's `revenue_usd` and rebuilds every feature, then asserts every
+earlier row's feature columns are bit-for-bit unchanged — if any lag/
+rolling/calendar feature ever looked forward, this would catch it.
+`tests/test_temporal_cv.py::test_invariance_check_is_not_vacuous` confirms
+the check isn't trivially passing: perturbing an *earlier* row's target
+does change later rows' lag features, as expected. No imputation, scaling,
+or feature selection is fit on data in this pipeline (see "No feature
+scaling" above), so the only per-fold-fit things are the hyperparameter
+search and the estimator itself — both refit fresh per fold by
+`evaluate_temporal_cv_nested`, never shared across folds.
+
+Also verified directly (`tests/test_temporal_cv.py::
+test_cv_never_touches_the_final_test_period_revenue`/`_growth`): no fold's
+train or validation rows ever intersect the final held-out test period
+(2024-2025) — the CV only ever receives `chronological_split`'s train
+half in the first place, and this test pins that invariant down instead
+of relying on it staying true by construction alone.
+
+**Learning curve** (`learning_curve.png`, YoY-growth model — the
+production/winning model per "Second model" below): within each of the 5
+folds, the validation window and prediction origin are held fixed, and
+the training window grows as a deterministic sequence of historical sizes
+(24, 30, 36, ... up to that fold's full training length, step 6,
+never a random sample) ending exactly at that fold's origin. Each fold
+reuses *its own* nested-CV `best_params` (from `evaluate_temporal_cv_
+nested`'s `fold_estimators`) at every size within that fold, refit from
+scratch each time — hyperparameters are not re-tuned at every size, which
+would inject search noise into a curve meant to isolate the effect of
+training-set size alone. Sizes across folds are aggregated by
+`train_size` (mean ± std); larger sizes are reached by fewer, later folds
+only (`n_folds` in `learning_curve_aggregated.csv` drops from 4 down to 1
+at the largest size) — read the std at those sizes with that in mind.
+
+Reading the curve: train MAE stays low and roughly flat (~0.020-0.024,
+in growth-rate units) across all sizes, while validation MAE is both
+higher (~0.04-0.06) and does not visibly shrink as training size grows.
+Note the confound: because each `train_size` beyond ~36 is contributed by
+progressively fewer, *later* folds, an increase at the largest sizes
+partly reflects a *different, later validation period* rather than purely
+"more data, same validation" — this curve does not cleanly isolate a
+"more data would help" or "the model overfits" conclusion on its own; it
+is read together with the per-fold table (`cv_fold_metrics_growth.csv`),
+which is what actually isolates that confound away one fold at a time.
 
 ## Metrics — definitions, and what's deliberately not computed
 
