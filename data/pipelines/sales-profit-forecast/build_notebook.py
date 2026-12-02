@@ -86,9 +86,129 @@ time budget and this dataset's limited ability to support an expensive
 search.
 
 Hyperparameters were tuned via `GridSearchCV` with `TimeSeriesSplit`
-(4 folds) over `n_estimators`, `max_depth`, `min_samples_leaf` — every
+(5 folds) over `n_estimators`, `max_depth`, `min_samples_leaf` — every
 fold's validation block is strictly later in time than its training
 block, and the test set was never touched during tuning."""),
+    ("markdown", """\
+## 4b. Temporal cross-validation, leakage audit, and learning curve
+
+Deeper validation than the tuning step above: 5 `TimeSeriesSplit` folds
+over the training period only, explicit per-fold train/val date tables,
+a leakage invariance check, and a temporal learning curve. Full detail
+and rationale in `README.md`'s "Temporal cross-validation" section; this
+notebook runs the same `cv_report.run_cv_report()` and inspects its
+output."""),
+    ("code", """\
+from cv_report import run_cv_report
+
+cv = run_cv_report()
+print("Revenue model — fold table:")
+cv["revenue_cv"]["fold_metrics"]"""),
+    ("markdown", """\
+**Folds**: this dataset has exactly one row per month (`market` is
+constant — see section 1), so there is no multi-entity date-alignment
+step needed: a positional `TimeSeriesSplit` is already a calendar-ordered
+split, one-to-one. No gap is inserted between a fold's train and
+validation blocks beyond strict precedence, since nothing in this
+dataset's monthly close process requires withholding a reporting-delay
+buffer (unlike a metric that needs, say, a week to settle).
+
+**Hyperparameter tuning is nested**, visible in the `best_params` column
+above: each fold's `GridSearchCV` is fit on *only that fold's own training
+rows*, with its own inner `TimeSeriesSplit`, rather than tuning once on
+the whole training period and reusing one fixed choice for every fold.
+Reusing a single global choice would itself be a mild cross-fold leak — an
+early fold's hyperparameters would already be shaped by later data its own
+validation window is supposed to be held out from. The visible cost: the
+earliest folds (12-14 training rows) tune on a small, noisy inner split,
+so their `best_params` vary more fold to fold than a single global search
+would ever show — a real trade-off of closing that leak on this small a
+dataset, reported here rather than hidden.
+
+No fold's rows ever touch the final 2024-2025 test period either —
+verified directly, not just assumed from how `chronological_split` is
+wired, by `tests/test_temporal_cv.py::
+test_cv_never_touches_the_final_test_period_revenue`/`_growth`."""),
+    ("code", """\
+print("Growth model — fold table:")
+cv["growth_cv"]["fold_metrics"]"""),
+    ("code", """\
+print("Seasonal-naive baseline — same folds/validation windows, for context:")
+cv["baseline_cv"]"""),
+    ("markdown", """\
+**Leakage audit**: `future_target_invariance_check` mutates the dataset's
+*last* row's `revenue_usd` and rebuilds every feature, then asserts every
+earlier row's feature columns are unchanged — a forward-looking feature
+would fail this immediately."""),
+    ("code", """\
+print("Revenue features invariant to a future-target perturbation:", cv["revenue_leak"])
+print("Growth features invariant to a future-target perturbation:", cv["growth_leak"])"""),
+    ("markdown", """\
+Both report `is_invariant: True` with no leaked columns — confirmed, not
+assumed. `tests/test_temporal_cv.py::test_invariance_check_is_not_vacuous`
+additionally confirms the check itself isn't trivially passing: perturbing
+an *earlier* row's target does change later rows' lag features, as it
+should."""),
+    ("code", """\
+import json
+print(json.dumps(cv["summary"], indent=2))"""),
+    ("markdown", """\
+**MAE/RMSE, mean ± standard deviation across the 5 folds** (sample std,
+`ddof=1`) — reported above for both models' train and validation splits,
+plus the baseline's validation-only score on the same folds. Scores are
+not collapsed into a single aggregate number: the fold-to-fold spread
+itself is part of what's being reported, since a model that looks good on
+one fold and poor on another is a materially different result than one
+that's consistently mediocre.
+
+**Primary metric — MAE, and why**: no company briefing in this repo
+states an asymmetric cost for over- vs. under-forecasting Brasaland's
+monthly revenue (the one briefing that exists,
+`docs/company-briefing.md`, covers the unrelated
+`weekly-location-performance` pipeline). Absent that, MAE is kept as the
+primary metric because it is what `evaluate_growth.select_best_model`
+already uses to choose among the three candidates — consistent with the
+metric that actually drives model selection — while RMSE is reported
+alongside it in full for every fold, since it is not redundant with MAE
+(RMSE penalizes large misses more) even without a stated reason to prefer
+one over the other here.
+
+**Scenario**: like section 5's test evaluation, this is the
+**walk-forward** regime — every validation row's lag features come from
+already-realized real revenue, never an earlier prediction in the same
+evaluation. The recursive 12-month forecast (section 8 / section 11) is a
+different, harder regime, intentionally not scored by this CV."""),
+    ("code", """\
+import visualize as viz
+fig = viz.plot_temporal_learning_curve(
+    cv["curve_agg"], metric_label="MAE (YoY growth-rate ratio)", is_usd=False
+)
+plt.show()"""),
+    ("markdown", """\
+**Learning curve** (YoY-growth model — the production/winning model per
+section 10): within each fold, the validation window and prediction
+origin are held fixed; only the training window grows, as a deterministic
+sequence of historical sizes (24, 30, 36, ... up to that fold's full
+training length, step 6 — never a random sample) ending exactly at that
+fold's origin, refitting from scratch at each size. Each fold reuses its
+own nested-CV `best_params` at every size (not re-tuned per size, which
+would mix hyperparameter-search noise into a curve meant to isolate the
+effect of training-set size alone).
+
+Train MAE stays low and roughly flat (~0.020-0.024, in growth-rate units)
+across all sizes. Validation MAE is both higher (~0.04-0.06) and does not
+visibly shrink as the training size grows. **Read with one caveat**:
+sizes beyond ~36 are contributed by progressively fewer, *later* folds
+only (`n_folds` drops from 4 to 1 at the largest size, visible in
+`cv["curve_agg"]`) — so an increase at the largest sizes partly reflects a
+*different, later validation period*, not purely "more data, same
+validation". This curve does not, on its own, cleanly support either "the
+model overfits" or "more data would help" — the per-fold table above is
+what actually isolates that confound, one fold (one fixed validation
+period) at a time, and it does not show a consistent large train/val gap
+widening with fold size either. Reported as an open, not-fully-resolved
+question rather than a claimed conclusion the evidence doesn't clearly
+support."""),
     ("markdown", "## 5. Evaluation on the held-out test set (one-month-ahead)"),
     ("code", """\
 results = evaluate_model(model, train_df, test_df)
@@ -322,7 +442,16 @@ against it."""),
   remains a real risk for the later months of the 12-month horizon, even
   though the single-step (one-month-ahead) evaluation in section 10 is
   strong. Not quantified further here (e.g. via a backtested multi-step
-  recursive error) — a natural next step, not done due to time budget."""),
+  recursive error) — a natural next step, not done due to time budget.
+- **Temporal CV (section 4b)**: 5-fold `TimeSeriesSplit` CV over the
+  training period, with hyperparameters tuned *inside* each outer fold
+  (nested CV) rather than once globally, confirms both models' feature
+  sets are invariant to a future-target perturbation (no leakage found),
+  verifies no fold ever touches the final 2024-2025 test period, and
+  reports MAE/RMSE as mean ± std across folds rather than a single number.
+  The learning curve does not cleanly show either "overfitting" or "needs
+  more data" — the evidence is read as inconclusive on that specific
+  question, not spun into either conclusion."""),
 ]
 
 

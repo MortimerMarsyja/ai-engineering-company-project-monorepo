@@ -136,6 +136,43 @@ def plot_three_way_comparison(
     return fig
 
 
+def plot_temporal_learning_curve(
+    agg_df: pd.DataFrame, metric_label: str = "MAE (growth-rate ratio)", is_usd: bool = False
+) -> Figure:
+    """Mean +/- std (shaded band) train/validation error vs. training set
+    size, aggregated across `TimeSeriesSplit` folds by `temporal_cv.
+    aggregate_learning_curve`. Saved as `data/eval/learning_curve.png`.
+
+    `is_usd` controls the y-axis tick formatter: the default learning
+    curve (the YoY-growth model, per `cv_report.py`) scores a unitless
+    growth *rate* (e.g. 0.02-0.05), not USD — formatting that as dollars
+    would round every tick to "$0". Pass `is_usd=True` only for a model
+    whose target is actually in USD (e.g. the absolute-revenue model).
+    """
+    fig, ax = _new_fig()
+    x = agg_df["train_size"]
+    train_std = agg_df["train_std"].fillna(0)
+    val_std = agg_df["val_std"].fillna(0)
+
+    ax.plot(x, agg_df["train_mean"], label="Train", color="#2563eb", marker="o")
+    ax.fill_between(
+        x, agg_df["train_mean"] - train_std, agg_df["train_mean"] + train_std, color="#2563eb", alpha=0.15
+    )
+    ax.plot(x, agg_df["val_mean"], label="Validation", color="#dc2626", marker="o")
+    ax.fill_between(
+        x, agg_df["val_mean"] - val_std, agg_df["val_mean"] + val_std, color="#dc2626", alpha=0.15
+    )
+    ax.set_title("Temporal Learning Curve (5-fold TimeSeriesSplit, mean ± std)")
+    ax.set_xlabel("Training set size (months)")
+    ax.set_ylabel(metric_label)
+    if is_usd:
+        ax.yaxis.set_major_formatter(USD)
+    ax.legend()
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    return fig
+
+
 def plot_forecast(full_df: pd.DataFrame, forecast_df: pd.DataFrame) -> Figure:
     fig, ax = _new_fig()
     ax.plot(full_df["month"], full_df[TARGET_COLUMN], label="Historical", color="#111827")

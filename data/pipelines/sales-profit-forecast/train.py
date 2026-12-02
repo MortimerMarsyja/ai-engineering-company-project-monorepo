@@ -63,7 +63,7 @@ def chronological_split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     return train_df, test_df
 
 
-def tune_hyperparameters(train_df: pd.DataFrame, n_splits: int = 4) -> dict:
+def tune_hyperparameters(train_df: pd.DataFrame, n_splits: int = 5) -> dict:
     """Grid-search over `PARAM_GRID` using TimeSeriesSplit, fit on train only.
 
     TimeSeriesSplit never lets a fold's validation block precede its
