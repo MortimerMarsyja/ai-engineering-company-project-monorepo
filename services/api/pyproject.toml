@@ -34,6 +34,7 @@ dependencies = [
     # and result backend are both Redis (REDIS_URL), see docker-compose.yml.
     "celery[redis]==5.5.3",
     "flower==2.0.1",
+    "qdrant-client>=1.20.0",
 ]
 
 [project.scripts]
