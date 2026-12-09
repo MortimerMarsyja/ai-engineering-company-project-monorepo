@@ -12,6 +12,7 @@
 # worker:  independent Celery worker process — never runs inside `backend`
 #          (see services/api/app/celery_app.py's module docstring).
 # flower:  Celery monitoring UI (http://localhost:5555).
+# qdrant:  Vector database (REST http://localhost:6333, gRPC localhost:6334).
 #
 # All services share the "brasaland-net" network and reach each other by
 # service name — e.g. the backoffice's server-side route handlers call
@@ -153,6 +154,19 @@ services:
     networks:
       - brasaland-net
 
+  qdrant:
+    # Vector database — REST on 6333, gRPC on 6334. Bound to localhost
+    # only, same reasoning as `redis`/`flower` above: this is local dev
+    # and Qdrant has no authentication configured by default.
+    image: qdrant/qdrant:v1.20.0
+    ports:
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
+    volumes:
+      - qdrant_storage:/qdrant/storage
+    networks:
+      - brasaland-net
+
 networks:
   brasaland-net:
     name: brasaland-net
@@ -160,3 +174,4 @@ networks:
 volumes:
   website_node_modules:
   backoffice_node_modules:
+  qdrant_storage:
