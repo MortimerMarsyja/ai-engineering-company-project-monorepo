@@ -41,3 +41,9 @@ dump.rdb
 # sales-profit-forecast pipeline artifacts — regenerable from
 # data/raw/sales/brasaland_sales.csv via `pipeline.py`
 data/process/sales-profit-forecast/
+
+# RAG agent runtime state (services/api/app/services/rag_agent/) — the
+# LangGraph checkpointer and trace SQLite files, regenerated per run, not
+# committed (see that package's README section for AGENT_CHECKPOINT_DB_PATH
+# / AGENT_TRACE_DB_PATH)
+data/process/rag-agent/

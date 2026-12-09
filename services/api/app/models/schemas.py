@@ -815,3 +815,31 @@ class SalesForecastResponse(BaseModel):
     historical: list[SalesForecastMonth]
     test_period: SalesForecastTestPeriod
     forecast_by_model: SalesForecastByModel
+
+
+# ── RAG agent (LangGraph, app/services/rag_agent/) ───────────
+class AgentQueryRequest(BaseModel):
+    question: str
+
+
+class AgentQueryResponse(BaseModel):
+    """POST /agent/query response. `run_id` is this run's LangGraph
+    thread_id — pass it to GET /agent/traces/{run_id} to inspect exactly
+    what the graph did (nodes executed, routing decisions, retrieved
+    sources). `outcome` is one of "answered" or "no_context"; a blank
+    question is rejected with 400 before a run_id is even minted."""
+
+    run_id: str
+    answer: str
+    outcome: Literal["answered", "no_context"]
+
+
+class AgentTraceResponse(BaseModel):
+    run_id: str
+    question: str
+    created_at: str
+    completed_at: str | None
+    outcome: str | None
+    final_answer: str | None
+    error: str | None
+    events: list[dict[str, Any]]

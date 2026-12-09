@@ -374,6 +374,17 @@ All endpoints are prefixed with `/api/v1/` (e.g., `/api/v1/users`)
 | POST | `/records/{id}/notes` | Add note to candidate | Yes |
 | DELETE | `/records/{id}/notes/{note_id}` | Delete note | Yes |
 
+### RAG Agent (`/agent`)
+A LangGraph agent built on top of `data/pipelines/knowledge-base-rag/`'s
+`retrieve()`/`generate_answer()` — full state/node/routing/checkpointing/
+tracing/evaluation documentation lives in
+[`app/services/rag_agent/README.md`](app/services/rag_agent/README.md).
+
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| POST | `/agent/query` | Ask the knowledge-base agent a question | Yes |
+| GET | `/agent/traces/{run_id}` | Inspect a run's full trace | Yes (staff) |
+
 ### Health Check
 | Method | Endpoint | Description | Auth Required |
 |--------|----------|-------------|---------------|
