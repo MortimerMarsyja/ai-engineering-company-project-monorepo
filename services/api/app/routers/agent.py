@@ -61,9 +61,10 @@ async def query_agent(
         ) from exc
 
     # validation_error is already rejected above (blank question), so by
-    # the time a graph run completes, outcome is "answered" or
-    # "no_context" — never left as None.
-    assert result.outcome in ("answered", "no_context")
+    # the time a graph run completes, outcome is always one of the other
+    # AgentQueryResponse.outcome values — never left as None, and every
+    # one of those paths (clarify/tool/both/rag) always sets an answer.
+    assert result.outcome != "validation_error"
     assert result.answer is not None
     return AgentQueryResponse(run_id=result.run_id, answer=result.answer, outcome=result.outcome)
 

@@ -376,7 +376,10 @@ All endpoints are prefixed with `/api/v1/` (e.g., `/api/v1/users`)
 
 ### RAG Agent (`/agent`)
 A LangGraph agent built on top of `data/pipelines/knowledge-base-rag/`'s
-`retrieve()`/`generate_answer()` — full state/node/routing/checkpointing/
+`retrieve()`/`generate_answer()` **and** the Incident/Inventory Managers'
+own read functions — it decides per question whether to use company
+documentation (RAG), a live ticket/stock lookup, both, or ask for missing
+information. Full state/node/routing/tools/timeout/checkpointing/
 tracing/evaluation documentation lives in
 [`app/services/rag_agent/README.md`](app/services/rag_agent/README.md).
 

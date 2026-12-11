@@ -1,8 +1,8 @@
 {
-  "run_id": "da5b7e6a-2ed2-45b3-810c-499c70e63100",
+  "run_id": "b00c2007-3b8e-4f55-8697-a16a9c8aa989",
   "question": "¿Cuál es la política de vacaciones para empleados de Brasaland?",
-  "created_at": "2026-12-07T20:45:06.326727+00:00",
-  "completed_at": "2026-12-07T20:45:07.303065+00:00",
+  "created_at": "2026-12-09T20:45:08.656417+00:00",
+  "completed_at": "2026-12-09T20:45:09.630381+00:00",
   "outcome": "no_context",
   "final_answer": "No encuentro información suficiente en la base de conocimiento de Brasaland para responder esa pregunta con seguridad. Te recomiendo confirmarlo directamente con tu local o con el equipo correspondiente.",
   "error": null,
@@ -10,8 +10,8 @@
     {
       "type": "node",
       "node": "validate_question",
-      "started_at": "2026-12-07T20:45:06.328873+00:00",
-      "ended_at": "2026-12-07T20:45:06.328880+00:00",
+      "started_at": "2026-12-09T20:45:08.660520+00:00",
+      "ended_at": "2026-12-09T20:45:08.660532+00:00",
       "output": {
         "validation_error": null
       },
@@ -20,14 +20,32 @@
     {
       "type": "routing",
       "from": "validate_question",
+      "decision": "classify_route",
+      "at": "2026-12-09T20:45:08.662248+00:00"
+    },
+    {
+      "type": "node",
+      "node": "classify_route",
+      "started_at": "2026-12-09T20:45:08.663725+00:00",
+      "ended_at": "2026-12-09T20:45:08.663766+00:00",
+      "output": {
+        "route": "rag",
+        "tool_name": null,
+        "tool_args": null
+      },
+      "error": null
+    },
+    {
+      "type": "routing",
+      "from": "classify_route",
       "decision": "retrieve",
-      "at": "2026-12-07T20:45:06.330150+00:00"
+      "at": "2026-12-09T20:45:08.665045+00:00"
     },
     {
       "type": "node",
       "node": "retrieve",
-      "started_at": "2026-12-07T20:45:06.331265+00:00",
-      "ended_at": "2026-12-07T20:45:07.299555+00:00",
+      "started_at": "2026-12-09T20:45:08.666364+00:00",
+      "ended_at": "2026-12-09T20:45:09.624390+00:00",
       "output": {
         "context": []
       },
@@ -37,18 +55,19 @@
       "type": "routing",
       "from": "retrieve",
       "decision": "no_info",
-      "at": "2026-12-07T20:45:07.301043+00:00"
+      "at": "2026-12-09T20:45:09.626638+00:00"
     },
     {
       "type": "node",
       "node": "no_info",
-      "started_at": "2026-12-07T20:45:07.302245+00:00",
-      "ended_at": "2026-12-07T20:45:07.302249+00:00",
+      "started_at": "2026-12-09T20:45:09.628771+00:00",
+      "ended_at": "2026-12-09T20:45:09.628777+00:00",
       "output": {
         "answer": "No encuentro información suficiente en la base de conocimiento de Brasaland para responder esa pregunta con seguridad. Te recomiendo confirmarlo directamente con tu local o con el equipo correspondiente.",
         "outcome": "no_context"
       },
       "error": null
     }
-  ]
+  ],
+  "integration_mode": "production"
 }

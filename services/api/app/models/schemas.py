@@ -825,13 +825,26 @@ class AgentQueryRequest(BaseModel):
 class AgentQueryResponse(BaseModel):
     """POST /agent/query response. `run_id` is this run's LangGraph
     thread_id — pass it to GET /agent/traces/{run_id} to inspect exactly
-    what the graph did (nodes executed, routing decisions, retrieved
-    sources). `outcome` is one of "answered" or "no_context"; a blank
-    question is rejected with 400 before a run_id is even minted."""
+    what the graph did (nodes executed, routing decisions, which source(s)
+    it used, retrieved sources). A blank question is rejected with 400
+    before a run_id is even minted, so "validation_error" is never
+    returned here. See app/services/rag_agent/state.py's `Outcome` for
+    what each value means; "clarification_needed" means the agent is
+    asking the caller for missing information (e.g. a ticket id) rather
+    than having answered."""
 
     run_id: str
     answer: str
-    outcome: Literal["answered", "no_context"]
+    outcome: Literal[
+        "answered",
+        "answered_partial",
+        "no_context",
+        "clarification_needed",
+        "tool_not_found",
+        "tool_timeout",
+        "tool_error",
+        "tool_access_denied",
+    ]
 
 
 class AgentTraceResponse(BaseModel):
