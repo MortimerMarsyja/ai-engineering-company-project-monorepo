@@ -35,6 +35,10 @@ dependencies = [
     "celery[redis]==5.5.3",
     "flower==2.0.1",
     "qdrant-client>=1.20.0",
+    # LangGraph RAG agent (app/services/rag_agent/) — graph orchestration
+    # plus a persistent SQLite checkpointer (see checkpointing.py).
+    "langgraph>=1.2.25",
+    "langgraph-checkpoint-sqlite>=3.1.3",
 ]
 
 [project.scripts]

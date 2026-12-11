@@ -1,0 +1,119 @@
+{
+  "run_id": "b54b3d90-189c-4a39-bf9a-3958b82ab8fd",
+  "question": "¿Cuántos puntos necesito acumular en Brasa Points antes de poder canjearlos?",
+  "created_at": "2026-12-09T20:45:05.830601+00:00",
+  "completed_at": "2026-12-09T20:45:08.650806+00:00",
+  "outcome": "answered",
+  "final_answer": "Puedes empezar a canjear tus Brasa Points desde **15 puntos acumulados**, y luego en incrementos de 5. Cada bloque de 5 puntos equivale a un descuento de 20.000 COP o 20 USD. *(Programa Brasa Points — Program tiers)*",
+  "error": null,
+  "events": [
+    {
+      "type": "node",
+      "node": "validate_question",
+      "started_at": "2026-12-09T20:45:05.839141+00:00",
+      "ended_at": "2026-12-09T20:45:05.839145+00:00",
+      "output": {
+        "validation_error": null
+      },
+      "error": null
+    },
+    {
+      "type": "routing",
+      "from": "validate_question",
+      "decision": "classify_route",
+      "at": "2026-12-09T20:45:05.839835+00:00"
+    },
+    {
+      "type": "node",
+      "node": "classify_route",
+      "started_at": "2026-12-09T20:45:05.840881+00:00",
+      "ended_at": "2026-12-09T20:45:05.840896+00:00",
+      "output": {
+        "route": "rag",
+        "tool_name": null,
+        "tool_args": null
+      },
+      "error": null
+    },
+    {
+      "type": "routing",
+      "from": "classify_route",
+      "decision": "retrieve",
+      "at": "2026-12-09T20:45:05.841601+00:00"
+    },
+    {
+      "type": "node",
+      "node": "retrieve",
+      "started_at": "2026-12-09T20:45:05.842315+00:00",
+      "ended_at": "2026-12-09T20:45:07.048136+00:00",
+      "output": {
+        "context": [
+          {
+            "source_document": "brasaland-loyalty-program.en.md",
+            "section": "\"Brasa Points\" Loyalty Program",
+            "company": "Brasaland",
+            "language": "en",
+            "chunk_index": 0,
+            "text": "\"Brasa Points\" Loyalty Program\n\nBrasa Points is Brasaland's loyalty program. For every 10,000 COP (or 10 USD\nin Florida) spent, the customer earns 1 point. Points don't expire as long\nas the account remains active (at least one purchase every 12 months).",
+            "score": 0.65152127
+          },
+          {
+            "source_document": "brasaland-loyalty-program.en.md",
+            "section": "Program tiers",
+            "company": "Brasaland",
+            "language": "en",
+            "chunk_index": 2,
+            "text": "\"Brasa Points\" Loyalty Program — Program tiers\n\nPoints can be redeemed starting at 15 accumulated points, in increments of\n5. Every 5 points redeemed equal 20,000 COP (20 USD) of discount on the\nbill. Points cannot be combined with other active monthly promotions.",
+            "score": 0.63717616
+          },
+          {
+            "source_document": "brasaland-loyalty-program.en.md",
+            "section": "Program tiers",
+            "company": "Brasaland",
+            "language": "en",
+            "chunk_index": 1,
+            "text": "\"Brasa Points\" Loyalty Program — Program tiers\n\nProgram tiers:\n- Bronze (0-19 points): 5% off drinks on Tuesdays.\n- Silver (20-49 points): 10% off the main dish, once a month.\n- Gold (50+ points): 15% permanent discount and early access to the seasonal\n  menu before the general public.",
+            "score": 0.5922935
+          },
+          {
+            "source_document": "brasaland-loyalty-program.en.md",
+            "section": "Program tiers",
+            "company": "Brasaland",
+            "language": "en",
+            "chunk_index": 3,
+            "text": "\"Brasa Points\" Loyalty Program — Program tiers\n\nThe program is available both on physical stamp cards (being phased out)\nand in the digital app. A customer can transfer their points from a\nphysical card to the app only once, by presenting the completed physical\ncard at any location.",
+            "score": 0.55562574
+          },
+          {
+            "source_document": "brasaland-loyalty-program.en.md",
+            "section": "Frequently asked customer questions",
+            "company": "Brasaland",
+            "language": "en",
+            "chunk_index": 4,
+            "text": "\"Brasa Points\" Loyalty Program — Frequently asked customer questions\n\nFrequently asked customer questions:\n- \"Can points be used on delivery orders?\" Yes, they apply the same way as\n  in-store, as long as the order is placed through the app.\n- \"Can I share my account with a family member?\" No, every Brasa Points\n  account is individual and non-transferable between people.\n- \"What happens if I move to another country?\" Points are valid at any\n  Brasaland location, in both Colombia and Florida, at the day's exchange\n  rate.",
+            "score": 0.5422415
+          }
+        ]
+      },
+      "error": null
+    },
+    {
+      "type": "routing",
+      "from": "retrieve",
+      "decision": "generate",
+      "at": "2026-12-09T20:45:07.049950+00:00"
+    },
+    {
+      "type": "node",
+      "node": "generate",
+      "started_at": "2026-12-09T20:45:07.052620+00:00",
+      "ended_at": "2026-12-09T20:45:08.647588+00:00",
+      "output": {
+        "answer": "Puedes empezar a canjear tus Brasa Points desde **15 puntos acumulados**, y luego en incrementos de 5. Cada bloque de 5 puntos equivale a un descuento de 20.000 COP o 20 USD. *(Programa Brasa Points — Program tiers)*",
+        "outcome": "answered"
+      },
+      "error": null
+    }
+  ],
+  "integration_mode": "production"
+}
