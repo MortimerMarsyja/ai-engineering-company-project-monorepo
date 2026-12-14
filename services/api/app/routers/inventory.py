@@ -44,7 +44,7 @@ PRICE_VARIANCE_THRESHOLD_PCT = 10.0
 PRICE_HISTORY_WINDOW = 5
 
 
-def _current_stock(db: Session, ingredient_id: int, country: str, city: str | None) -> float:
+def current_stock(db: Session, ingredient_id: int, country: str, city: str | None) -> float:
     """sum(InboundStock.quantity) - sum(StockExit.quantity) for one ingredient,
     scoped to its restaurant location (country + city — Brasaland's
     partition key / warehouse-equivalent, per context.md's multi-location
@@ -75,10 +75,10 @@ def _get_product_or_404(db: Session, product_id: int) -> MenuItem:
     return item
 
 
-def _to_product_response(db: Session, item: MenuItem) -> MenuItemResponse:
+def to_product_response(db: Session, item: MenuItem) -> MenuItemResponse:
     return MenuItemResponse(
         **item.model_dump(),
-        current_stock=_current_stock(db, item.id, item.country, item.city),
+        current_stock=current_stock(db, item.id, item.country, item.city),
     )
 
 
@@ -121,7 +121,7 @@ async def create_product(
     db.add(item)
     db.commit()
     db.refresh(item)
-    return _to_product_response(db, item)
+    return to_product_response(db, item)
 
 
 # ── GET /inventory/products ────────────────────────────────
@@ -132,7 +132,7 @@ async def list_products(
 ):
     """List all products, each with its computed current_stock."""
     items = db.exec(select(MenuItem)).all()
-    return [_to_product_response(db, item) for item in items]
+    return [to_product_response(db, item) for item in items]
 
 
 # ── GET /inventory/products/{id} ───────────────────────────
@@ -144,7 +144,7 @@ async def get_product(
 ):
     """Get one product by ID, with its computed current_stock."""
     item = _get_product_or_404(db, product_id)
-    return _to_product_response(db, item)
+    return to_product_response(db, item)
 
 
 # ── PATCH /inventory/products/{id} ─────────────────────────
@@ -163,7 +163,7 @@ async def update_product(
     db.add(item)
     db.commit()
     db.refresh(item)
-    return _to_product_response(db, item)
+    return to_product_response(db, item)
 
 
 # ── POST /inventory/orders/inbound ─────────────────────────
@@ -219,7 +219,7 @@ async def create_outbound_order(
             detail="Order location must match the product's location (country/city).",
         )
 
-    available = _current_stock(db, payload.ingredient_id, product.country, product.city)
+    available = current_stock(db, payload.ingredient_id, product.country, product.city)
     if payload.quantity > available:
         raise HTTPException(
             status_code=400,

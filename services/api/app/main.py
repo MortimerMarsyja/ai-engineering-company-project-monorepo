@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.core.config import get_settings
 from app.core.database import init_db
 from app.routers import (
+    agent,
     allowed_emails,
     auth,
     health,
@@ -106,6 +107,7 @@ def create_app() -> FastAPI:
     application.include_router(sales_forecast.router, prefix=settings.API_V1_PREFIX)
     application.include_router(allowed_emails.router, prefix=settings.API_V1_PREFIX)
     application.include_router(tasks.router, prefix=settings.API_V1_PREFIX)
+    application.include_router(agent.router, prefix=settings.API_V1_PREFIX)
 
     return application
 

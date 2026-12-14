@@ -1,0 +1,106 @@
+{
+  "run_id": "5a26df87-f98d-4136-b2de-b204ba4b0681",
+  "question": "El ticket 67982737-c496-4cc3-8a79-4106458458ad, ¿cumple con la política de resolución de incidentes?",
+  "created_at": "2026-12-09T20:45:12.138617+00:00",
+  "completed_at": "2026-12-09T20:45:13.419327+00:00",
+  "outcome": "answered_partial",
+  "final_answer": "Según el sistema de tickets, el ticket 67982737-c496-4cc3-8a79-4106458458ad (\"Manual smoke test row for the Celery task\") está en estado **open**, categoría SUPPLY, originado por customer, en la sede COL-01.\n\nSegún la base de conocimiento: No encuentro información suficiente en la base de conocimiento de Brasaland para responder esa pregunta con seguridad. Te recomiendo confirmarlo directamente con tu local o con el equipo correspondiente.",
+  "error": null,
+  "events": [
+    {
+      "type": "node",
+      "node": "validate_question",
+      "started_at": "2026-12-09T20:45:12.140352+00:00",
+      "ended_at": "2026-12-09T20:45:12.140356+00:00",
+      "output": {
+        "validation_error": null
+      },
+      "error": null
+    },
+    {
+      "type": "routing",
+      "from": "validate_question",
+      "decision": "classify_route",
+      "at": "2026-12-09T20:45:12.141283+00:00"
+    },
+    {
+      "type": "node",
+      "node": "classify_route",
+      "started_at": "2026-12-09T20:45:12.142347+00:00",
+      "ended_at": "2026-12-09T20:45:12.142391+00:00",
+      "output": {
+        "route": "both",
+        "tool_name": "incident_ticket",
+        "tool_args": {
+          "ticket_id": "67982737-c496-4cc3-8a79-4106458458ad",
+          "status": null,
+          "category": null,
+          "branch": null,
+          "origin": null,
+          "search": null
+        }
+      },
+      "error": null
+    },
+    {
+      "type": "routing",
+      "from": "classify_route",
+      "decision": "query_tool",
+      "at": "2026-12-09T20:45:12.143242+00:00"
+    },
+    {
+      "type": "node",
+      "node": "query_tool",
+      "started_at": "2026-12-09T20:45:12.144108+00:00",
+      "ended_at": "2026-12-09T20:45:12.445118+00:00",
+      "output": {
+        "tool": "incident_ticket",
+        "args": {
+          "ticket_id": "67982737-c496-4cc3-8a79-4106458458ad",
+          "status": null,
+          "category": null,
+          "branch": null,
+          "origin": null,
+          "search": null
+        },
+        "outcome": "found",
+        "found": true
+      },
+      "error": null
+    },
+    {
+      "type": "routing",
+      "from": "query_tool",
+      "decision": "retrieve",
+      "at": "2026-12-09T20:45:12.446711+00:00"
+    },
+    {
+      "type": "node",
+      "node": "retrieve",
+      "started_at": "2026-12-09T20:45:12.448429+00:00",
+      "ended_at": "2026-12-09T20:45:13.416541+00:00",
+      "output": {
+        "context": []
+      },
+      "error": null
+    },
+    {
+      "type": "routing",
+      "from": "retrieve",
+      "decision": "compose_mixed_answer",
+      "at": "2026-12-09T20:45:13.417599+00:00"
+    },
+    {
+      "type": "node",
+      "node": "compose_mixed_answer",
+      "started_at": "2026-12-09T20:45:13.418469+00:00",
+      "ended_at": "2026-12-09T20:45:13.418479+00:00",
+      "output": {
+        "answer": "Según el sistema de tickets, el ticket 67982737-c496-4cc3-8a79-4106458458ad (\"Manual smoke test row for the Celery task\") está en estado **open**, categoría SUPPLY, originado por customer, en la sede COL-01.\n\nSegún la base de conocimiento: No encuentro información suficiente en la base de conocimiento de Brasaland para responder esa pregunta con seguridad. Te recomiendo confirmarlo directamente con tu local o con el equipo correspondiente.",
+        "outcome": "answered_partial"
+      },
+      "error": null
+    }
+  ],
+  "integration_mode": "production"
+}
