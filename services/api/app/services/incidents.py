@@ -485,6 +485,8 @@ def update_incident_status(incident_id: str, payload: IncidentStatusUpdate) -> d
         }
         if payload.satisfaction_score is not None:
             update_fields["satisfaction_score"] = payload.satisfaction_score
+        if payload.resolution_notes is not None:
+            update_fields["resolution_notes"] = payload.resolution_notes
 
         db.execute(update(incidents_table).where(incidents_table.c.id == incident_id).values(**update_fields))
         db.commit()

@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from starlette.concurrency import run_in_threadpool
 
 from app.core.deps import require_any_user, require_staff
-from app.models.schemas import AgentQueryRequest, AgentQueryResponse, AgentTraceResponse
+from app.models.schemas import AgentQueryRequest, AgentQueryResponse, AgentTraceResponse, PendingProposalSummary
 from app.services.rag_agent import kb_rag, tracing
 from app.services.rag_agent.graph import run_query
 
@@ -47,7 +47,13 @@ async def query_agent(
         # every concurrent request. `run_in_threadpool` is Starlette's
         # (and so FastAPI's) own supported pattern for exactly this: it
         # hands the call to a worker thread and awaits the result.
-        result = await run_in_threadpool(run_query, payload.question)
+        result = await run_in_threadpool(
+            run_query,
+            payload.question,
+            user_id=current_user["id"],
+            conversation_id=payload.conversation_id,
+            in_response_to_proposal_id=payload.in_response_to_proposal_id,
+        )
     except (kb_rag.RetrievalServiceError, kb_rag.GenerationServiceError) as exc:
         # A real infrastructure failure (Qdrant/embedding/generation
         # gateway unreachable or broken) — never reported as "no relevant
@@ -66,7 +72,16 @@ async def query_agent(
     # one of those paths (clarify/tool/both/rag) always sets an answer.
     assert result.outcome != "validation_error"
     assert result.answer is not None
-    return AgentQueryResponse(run_id=result.run_id, answer=result.answer, outcome=result.outcome)
+    proposal = (
+        PendingProposalSummary(
+            id=result.pending_proposal["id"],
+            field_name=result.pending_proposal["field_name"],
+            proposed_value=result.pending_proposal["proposed_value"],
+        )
+        if result.pending_proposal
+        else None
+    )
+    return AgentQueryResponse(run_id=result.run_id, answer=result.answer, outcome=result.outcome, proposal=proposal)
 
 
 @router.get("/traces/{run_id}", response_model=AgentTraceResponse)

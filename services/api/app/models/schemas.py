@@ -99,6 +99,11 @@ class IncidentFields(BaseModel):
     satisfaction_score: int | None = Field(default=None, ge=1, le=5)
     reporter_id: str | None = Field(default=None, pattern=r"^MGR-\d{2}$")
     incident_date: date | None = None
+    # Optional, never required on resolve (docs/designs/agent-memory.md
+    # §4.2, O-M4) — resolving a ticket keeps working exactly as it does
+    # today even with this field absent; it only gates whether an
+    # agent-memory episode can ever be proposed for this resolution.
+    resolution_notes: str | None = None
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
@@ -127,6 +132,10 @@ class IncidentUpdate(BaseModel):
 class IncidentStatusUpdate(BaseModel):
     status: IncidentStatus
     satisfaction_score: int | None = Field(default=None, ge=1, le=5)
+    # Optional (docs/designs/agent-memory.md §4.2, O-M4) — never required
+    # to close a ticket; only gates whether an episode proposal can be
+    # created for this resolution.
+    resolution_notes: str | None = None
 
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
@@ -820,6 +829,24 @@ class SalesForecastResponse(BaseModel):
 # ── RAG agent (LangGraph, app/services/rag_agent/) ───────────
 class AgentQueryRequest(BaseModel):
     question: str
+    # docs/designs/agent-memory.md §3.5/O-M8 — a stable id for one chat
+    # thread, minted and persisted by the calling client. Optional for
+    # backward compatibility with a caller that never sends one (no real
+    # multi-conversation client exists in this codebase today — see that
+    # section's research note) — when absent, the single-conversation
+    # fallback (conversation_id = str(user_id)) applies, per §9.1's O-M8
+    # condition: that fallback is only valid for a single-conversation
+    # client.
+    conversation_id: str | None = None
+    # §3.6's version-pinning anchor — the proposal id this message is a
+    # response to, echoed back from a prior AgentQueryResponse.proposal.id.
+    in_response_to_proposal_id: str | None = None
+
+
+class PendingProposalSummary(BaseModel):
+    id: str
+    field_name: str
+    proposed_value: str
 
 
 class AgentQueryResponse(BaseModel):
@@ -845,6 +872,11 @@ class AgentQueryResponse(BaseModel):
         "tool_error",
         "tool_access_denied",
     ]
+    # docs/designs/agent-memory.md §3.5 — present only while a correction
+    # (or, once O-M4 is adopted, an episode) proposal is pending
+    # confirmation. The client echoes `proposal.id` back as
+    # `in_response_to_proposal_id` on its next message.
+    proposal: PendingProposalSummary | None = None
 
 
 class AgentTraceResponse(BaseModel):

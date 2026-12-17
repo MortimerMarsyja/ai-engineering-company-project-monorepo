@@ -81,6 +81,9 @@ class UpdateIncidentStatusArgs(BaseModel):
     incident_id: str
     status: IncidentStatus
     satisfaction_score: int | None = Field(default=None, ge=1, le=5)
+    # Optional (docs/designs/agent-memory.md §4.2, O-M4) — never required
+    # to resolve; gates whether an episode proposal can be created later.
+    resolution_notes: str | None = None
 
 
 # ── query_incident (§1.5) — identical field set to the existing, already-
