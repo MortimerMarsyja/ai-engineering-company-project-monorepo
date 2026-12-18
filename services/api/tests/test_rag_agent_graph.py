@@ -133,15 +133,16 @@ def test_trace_records_node_order_routing_and_sources_for_a_supported_question(m
     assert trace["final_answer"] == "answer text"
 
     node_events = [e for e in trace["events"] if e["type"] == "node"]
-    assert [e["node"] for e in node_events] == ["validate_question", "resolve_pending_proposal", "classify_route", "load_memory", "retrieve", "generate"]
+    assert [e["node"] for e in node_events] == ["validate_question", "resolve_pending_proposal", "guardrail_input", "classify_route", "load_memory", "retrieve", "generate"]
 
-    retrieve_event = node_events[4]
+    retrieve_event = node_events[5]
     assert retrieve_event["output"]["context"][0]["source_document"] == "brasaland-loyalty-program.en.md"
     assert retrieve_event["output"]["context"][0]["score"] == 0.65
 
     routing_events = [e for e in trace["events"] if e["type"] == "routing"]
     assert [e["decision"] for e in routing_events] == [
         "resolve_pending_proposal",
+        "guardrail_input",
         "classify_route",
         "load_memory",
         "retrieve",
@@ -275,7 +276,7 @@ def test_tool_only_question_calls_the_mcp_tool_and_not_rag(monkeypatch):
 
     trace = tracing.get_trace(result.run_id)
     nodes = [e["node"] for e in trace["events"] if e["type"] == "node"]
-    assert nodes == ["validate_question", "resolve_pending_proposal", "classify_route", "load_memory", "query_tool", "compose_tool_answer"]
+    assert nodes == ["validate_question", "resolve_pending_proposal", "guardrail_input", "classify_route", "load_memory", "query_tool", "compose_tool_answer"]
 
 
 def test_tool_question_for_a_nonexistent_ticket_reports_not_found_honestly(monkeypatch):
@@ -313,7 +314,7 @@ def test_mixed_question_uses_both_the_mcp_tool_and_rag(monkeypatch):
 
     trace = tracing.get_trace(result.run_id)
     nodes = [e["node"] for e in trace["events"] if e["type"] == "node"]
-    assert nodes == ["validate_question", "resolve_pending_proposal", "classify_route", "load_memory", "query_tool", "retrieve", "compose_mixed_answer"]
+    assert nodes == ["validate_question", "resolve_pending_proposal", "guardrail_input", "classify_route", "load_memory", "query_tool", "retrieve", "compose_mixed_answer"]
 
 
 def test_mixed_question_degrades_gracefully_when_the_tool_fails(monkeypatch):
@@ -347,7 +348,7 @@ def test_ambiguous_ticket_question_without_an_id_asks_for_clarification(monkeypa
 
     trace = tracing.get_trace(result.run_id)
     nodes = [e["node"] for e in trace["events"] if e["type"] == "node"]
-    assert nodes == ["validate_question", "resolve_pending_proposal", "classify_route"]
+    assert nodes == ["validate_question", "resolve_pending_proposal", "guardrail_input", "classify_route"]
 
 
 def test_tool_timeout_produces_an_explicit_outcome_without_hanging(monkeypatch):

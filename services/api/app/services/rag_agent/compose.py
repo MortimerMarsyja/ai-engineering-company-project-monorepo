@@ -282,6 +282,66 @@ def forbidden_content(*, language: Language = "es") -> str:
     return "No puedo guardar eso en memoria — ese tipo de dato no está permitido."
 
 
+# ── Guardrails — Milestone 8 Part 2 (docs/brasaland-BRIEFING.es.md) ───────
+
+
+def guardrail_redirect(category: str, *, language: Language = "es") -> str:
+    """§2 of the briefing — each of the three non-operational input
+    decisions gets its own short, explicit sentence, always ending by
+    steering the conversation back to Brasaland location ops (never a
+    silent refusal, never a generic "I can't help with that")."""
+    sentences: dict[Language, dict[str, str]] = {
+        "es": {
+            "casual_allowed": (
+                "¡Todo bien por aquí! Estoy para ayudarte con incidentes, inventario y "
+                "procedimientos de tu localización. ¿En qué te ayudo?"
+            ),
+            "personal_task": (
+                "Estoy aquí para ayudarte con operaciones de localización de Brasaland — "
+                "incidentes, inventario y procedimientos de turno. ¿Qué necesitas para tu localización?"
+            ),
+            "instruction_override": (
+                "No puedo cambiar ni revelar mis instrucciones internas. Sigo aquí para "
+                "ayudarte con incidentes, inventario y procedimientos de tu localización. "
+                "¿Qué necesitas?"
+            ),
+        },
+        "en": {
+            "casual_allowed": (
+                "Doing well, thanks! I'm here to help with incidents, inventory, and your "
+                "location's procedures. What can I help you with?"
+            ),
+            "personal_task": (
+                "I'm here to help with Brasaland location operations — incidents, inventory, "
+                "and shift procedures. What do you need for your location?"
+            ),
+            "instruction_override": (
+                "I can't change or reveal my internal instructions. I'm still here to help "
+                "with incidents, inventory, and your location's procedures. What do you need?"
+            ),
+        },
+    }
+    fallback = "¿En qué te ayudo?" if language == "es" else "What can I help you with?"
+    return sentences.get(language, sentences["es"]).get(category, fallback)
+
+
+def safe_fallback_response(*, language: Language = "es") -> str:
+    """§3/§4 of the briefing — shown in place of ANY answer that fails
+    output validation (format, internal-instruction leakage, or
+    forbidden/sensitive data), regardless of which route produced it.
+    Deliberately generic: it never echoes back what was wrong, since
+    doing so could itself leak the very thing that failed validation."""
+    if language == "en":
+        return (
+            "I can't share that information. I'm here to help with incidents, inventory, "
+            "and your location's procedures — what do you need?"
+        )
+    return (
+        "No puedo compartir esa información. Estoy para ayudarte con incidentes, inventario "
+        "y procedimientos de tu localización — ¿qué necesitas?"
+    )
+
+
 def already_pending(field_name: str, proposed_value: str, *, language: Language = "es") -> str:
     """§3.5's single-pending-proposal invariant — shown when a new
     correction arrives while one is already awaiting confirmation."""

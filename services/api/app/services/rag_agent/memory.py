@@ -97,14 +97,23 @@ _FORBIDDEN_CONTENT_PATTERNS: tuple[re.Pattern, ...] = (
 )
 
 
+def contains_forbidden_content(value: str) -> bool:
+    """Non-raising check against the same patterns `_check_forbidden_content`
+    enforces at the memory-write boundary. Milestone 8 Part 2's output
+    guardrail (guardrails.py:validate_output) reuses this directly — a
+    value forbidden to SAVE as memory is equally forbidden to SPEAK in
+    an answer, so the two checks share one pattern set rather than
+    drifting apart."""
+    return any(pattern.search(value) for pattern in _FORBIDDEN_CONTENT_PATTERNS)
+
+
 def _check_forbidden_content(value: str) -> None:
     """Inspects `value` (the proposal's content) — never the field_name
     it was filed under; see `ForbiddenMemoryContent`'s docstring."""
-    for pattern in _FORBIDDEN_CONTENT_PATTERNS:
-        if pattern.search(value):
-            raise ForbiddenMemoryContent(
-                f"proposed_value contains content this module refuses to persist as durable memory: {value!r}"
-            )
+    if contains_forbidden_content(value):
+        raise ForbiddenMemoryContent(
+            f"proposed_value contains content this module refuses to persist as durable memory: {value!r}"
+        )
 
 
 class ProposalAlreadyPending(Exception):

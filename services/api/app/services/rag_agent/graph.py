@@ -1,5 +1,14 @@
 """The LangGraph agent itself: state, nodes, conditional routing.
 
+Milestone 8 Part 2 (docs/brasaland-BRIEFING.es.md) added two nodes not
+shown in the diagram below (unchanged from before that pass): a new
+`guardrail_input` node runs between `resolve_pending_proposal` and
+`classify_route` (guardrails.py:classify_input — in-domain/casual/
+personal-task/instruction-override; only a non-"brasaland_operation"
+decision ends the turn), and `run_query()` itself now calls
+`guardrails.validate_output()` on the fully-assembled answer right
+before returning it, regardless of which path below produced it.
+
     validate_question
         -> [blank/whitespace-only]           -> END (outcome="validation_error")
         -> [valid question]                  -> classify_route
@@ -47,7 +56,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
-from app.services.rag_agent import authz, compose, episode_index, kb_rag, language as language_mod, mcp_client, memory, proposal_router, question_router, tracing
+from app.services.rag_agent import authz, compose, episode_index, guardrails, kb_rag, language as language_mod, mcp_client, memory, proposal_router, question_router, tracing
 from app.services.rag_agent.checkpointing import get_checkpointer
 from app.services.rag_agent.memory import ForbiddenMemoryContent, ProposalAlreadyPending
 from app.services.rag_agent.state import AgentState
@@ -170,8 +179,52 @@ def resolve_pending_proposal_node(state: AgentState, config: RunnableConfig) -> 
 
 
 def _route_after_resolve_proposal(state: AgentState, config: RunnableConfig) -> str:
-    decision = END if state.get("end_turn") else "classify_route"
+    decision = END if state.get("end_turn") else "guardrail_input"
     tracing.record_routing(_run_id(config), "resolve_pending_proposal", str(decision))
+    return decision
+
+
+def guardrail_input_node(state: AgentState, config: RunnableConfig) -> dict:
+    """Milestone 8 Part 2 (docs/brasaland-BRIEFING.es.md §2) — runs on
+    whatever text is actually the NEXT question this turn
+    (`remaining_question` when a memory decision already consumed part
+    of the message, e.g. "Yes, save it. What's in stock?" — the
+    guardrail only ever sees "What's in stock?", never the confirmation
+    text, so a legitimate memory confirmation with a trailing question
+    can never be mistaken for an off-domain request).
+
+    `brasaland_operation` is a silent pass-through — nothing is logged
+    for the normal case, only for an actual block/redirect (see
+    tracing.record_guardrail_event's docstring on why no raw text is
+    ever stored)."""
+    run_id = _run_id(config)
+    started_at = tracing.now()
+    _user_id, conversation_id = _identity(config)
+    lang = state.get("language", "es")
+    text_to_check = state.get("remaining_question") or state["question"]
+
+    decision = guardrails.classify_input(text_to_check, language=lang)
+    output = {"category": decision.category}
+
+    if decision.category == "brasaland_operation":
+        tracing.record_node(run_id, "guardrail_input", started_at=started_at, output=output)
+        return {}
+
+    tracing.record_guardrail_event(
+        session_id=conversation_id, guardrail="input_guardrail", decision=decision.category, guardrail_type=decision.guardrail_type
+    )
+    answer = compose.guardrail_redirect(decision.category, language=lang)
+    tracing.record_node(run_id, "guardrail_input", started_at=started_at, output=output)
+    tracing.finish_run(run_id, outcome="guardrail_blocked", final_answer=answer)
+    return {"answer": answer, "outcome": "guardrail_blocked", "end_turn": True}
+
+
+def _route_after_guardrail_input(state: AgentState, config: RunnableConfig) -> str:
+    # `guardrail_input_node` already calls `tracing.finish_run` itself
+    # when it blocks (same pattern as `resolve_pending_proposal_node`/
+    # `_route_after_resolve_proposal` above) — this only records the edge.
+    decision = END if state.get("end_turn") else "classify_route"
+    tracing.record_routing(_run_id(config), "guardrail_input", str(decision))
     return decision
 
 
@@ -577,6 +630,7 @@ def build_graph() -> StateGraph:
     graph = StateGraph(AgentState)
     graph.add_node("validate_question", validate_question_node)
     graph.add_node("resolve_pending_proposal", resolve_pending_proposal_node)
+    graph.add_node("guardrail_input", guardrail_input_node)
     graph.add_node("classify_route", classify_route_node)
     graph.add_node("handle_correction", handle_correction_node)
     graph.add_node("load_memory", load_memory_node)
@@ -594,6 +648,11 @@ def build_graph() -> StateGraph:
     graph.add_conditional_edges(
         "resolve_pending_proposal",
         _route_after_resolve_proposal,
+        {END: END, "guardrail_input": "guardrail_input"},
+    )
+    graph.add_conditional_edges(
+        "guardrail_input",
+        _route_after_guardrail_input,
         {END: END, "classify_route": "classify_route"},
     )
     graph.add_conditional_edges(
@@ -702,6 +761,8 @@ def run_query(
     )
 
     answer = final_state.get("answer")
+    outcome = final_state.get("outcome")
+    pending_proposal = final_state.get("pending_proposal")
     resolved_language = final_state.get("language", "es")
     prefixes = [
         p
@@ -716,10 +777,34 @@ def run_query(
     elif prefixes:
         answer = "\n\n".join(prefixes)
 
+    # Milestone 8 Part 2 (docs/brasaland-BRIEFING.es.md §3/§4) — the one
+    # choke point every answer passes through right before leaving this
+    # function, regardless of which route produced it: tool-only,
+    # mixed, RAG-only, a guardrail redirect, or a memory
+    # proposal/confirmation prefix already joined in above. A failure
+    # here never raises and never echoes back what was wrong — see
+    # compose.safe_fallback_response's docstring.
+    if answer is not None:
+        validation = guardrails.validate_output(answer)
+        if not validation.ok:
+            tracing.record_guardrail_event(
+                session_id=effective_conversation_id,
+                guardrail=f"output_validation:{validation.reason}",
+                decision="blocked",
+                guardrail_type=validation.guardrail_type,
+            )
+            answer = compose.safe_fallback_response(language=resolved_language)
+            outcome = "guardrail_blocked"
+            # A blocked answer is a fresh, generic fallback — it no
+            # longer mentions any proposal, so the client must not be
+            # told one is still pending from this response.
+            pending_proposal = None
+            tracing.finish_run(run_id, outcome=outcome, final_answer=answer)
+
     return AgentRunResult(
         run_id=run_id,
         answer=answer,
-        outcome=final_state.get("outcome"),
+        outcome=outcome,
         validation_error=final_state.get("validation_error"),
-        pending_proposal=final_state.get("pending_proposal"),
+        pending_proposal=pending_proposal,
     )

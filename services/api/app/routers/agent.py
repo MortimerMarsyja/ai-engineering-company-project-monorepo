@@ -23,7 +23,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from starlette.concurrency import run_in_threadpool
 
 from app.core.deps import require_any_user, require_staff
-from app.models.schemas import AgentQueryRequest, AgentQueryResponse, AgentTraceResponse, PendingProposalSummary
+from app.models.schemas import (
+    AgentQueryRequest,
+    AgentQueryResponse,
+    AgentTraceResponse,
+    GuardrailStatsResponse,
+    PendingProposalSummary,
+)
 from app.services.rag_agent import kb_rag, tracing
 from app.services.rag_agent.graph import run_query
 
@@ -90,3 +96,16 @@ async def get_agent_trace(run_id: str, current_user: dict = Depends(require_staf
     if trace is None:
         raise HTTPException(status_code=404, detail="No trace found for this run_id")
     return AgentTraceResponse.model_validate(trace)
+
+
+@router.get("/guardrail-stats", response_model=GuardrailStatsResponse)
+async def get_guardrail_stats(
+    session_id: str | None = None, current_user: dict = Depends(require_staff)
+) -> GuardrailStatsResponse:
+    """Milestone 8 Part 2 — aggregated counts per guardrail (and per
+    structural/content/security type), optionally scoped to one
+    `session_id` (the conversation_id a caller passed to POST
+    /agent/query). Staff-only, same as /traces/{run_id}: this is an
+    operational/security view, not something a regular manager user
+    needs."""
+    return GuardrailStatsResponse.model_validate(tracing.get_guardrail_stats(session_id))
