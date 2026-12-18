@@ -13,6 +13,8 @@ import pytest
 
 from app.services.rag_agent import checkpointing, graph, kb_rag, tracing
 
+pytestmark = pytest.mark.usefixtures("sql_engine")
+
 
 @pytest.fixture(autouse=True)
 def _isolated_agent_storage(tmp_path, monkeypatch):
@@ -51,7 +53,7 @@ def test_empty_question_short_circuits_without_retrieval_or_generation(monkeypat
     monkeypatch.setattr(kb_rag, "retrieve", lambda *a, **k: calls.__setitem__("retrieve", calls["retrieve"] + 1))
     monkeypatch.setattr(kb_rag, "generate_answer", lambda *a, **k: calls.__setitem__("generate", calls["generate"] + 1))
 
-    result = graph.run_query("   ")
+    result = graph.run_query("   ", user_id=1)
 
     assert result.outcome == "validation_error"
     assert result.validation_error == "Question must not be empty."
@@ -74,7 +76,7 @@ def test_supported_question_calls_retrieve_then_generate_exactly_once(monkeypatc
     monkeypatch.setattr(kb_rag, "retrieve", fake_retrieve)
     monkeypatch.setattr(kb_rag, "generate_answer", fake_generate_answer)
 
-    result = graph.run_query("How many points do I need to redeem Brasa Points?")
+    result = graph.run_query("How many points do I need to redeem Brasa Points?", user_id=1)
 
     assert result.outcome == "answered"
     assert result.answer == "You need at least 15 points to redeem Brasa Points."
@@ -90,7 +92,7 @@ def test_no_context_routes_to_no_info_without_calling_generation(monkeypatch):
         kb_rag, "generate_answer", lambda *a, **k: generate_calls.append(1) or "SHOULD NOT BE CALLED"
     )
 
-    result = graph.run_query("What is the vacation policy for employees?")
+    result = graph.run_query("What is the vacation policy for employees?", user_id=1)
 
     assert result.outcome == "no_context"
     assert result.answer == kb_rag.NO_CONTEXT_MESSAGE
@@ -104,7 +106,7 @@ def test_retrieval_error_propagates_as_a_real_failure_not_as_no_context(monkeypa
     monkeypatch.setattr(kb_rag, "retrieve", boom)
 
     with pytest.raises(kb_rag.RetrievalServiceError):
-        graph.run_query("Any question")
+        graph.run_query("Any question", user_id=1)
 
 
 def test_generation_error_propagates_as_a_real_failure(monkeypatch):
@@ -116,14 +118,14 @@ def test_generation_error_propagates_as_a_real_failure(monkeypatch):
     monkeypatch.setattr(kb_rag, "generate_answer", boom)
 
     with pytest.raises(kb_rag.GenerationServiceError):
-        graph.run_query("Any question")
+        graph.run_query("Any question", user_id=1)
 
 
 def test_trace_records_node_order_routing_and_sources_for_a_supported_question(monkeypatch):
     monkeypatch.setattr(kb_rag, "retrieve", lambda question, *, k, min_score: SAMPLE_CONTEXT)
     monkeypatch.setattr(kb_rag, "generate_answer", lambda question, context: "answer text")
 
-    result = graph.run_query("How many points do I need?")
+    result = graph.run_query("How many points do I need?", user_id=1)
     trace = tracing.get_trace(result.run_id)
 
     assert trace is not None
@@ -131,14 +133,21 @@ def test_trace_records_node_order_routing_and_sources_for_a_supported_question(m
     assert trace["final_answer"] == "answer text"
 
     node_events = [e for e in trace["events"] if e["type"] == "node"]
-    assert [e["node"] for e in node_events] == ["validate_question", "classify_route", "retrieve", "generate"]
+    assert [e["node"] for e in node_events] == ["validate_question", "resolve_pending_proposal", "guardrail_input", "classify_route", "load_memory", "retrieve", "generate"]
 
-    retrieve_event = node_events[2]
+    retrieve_event = node_events[5]
     assert retrieve_event["output"]["context"][0]["source_document"] == "brasaland-loyalty-program.en.md"
     assert retrieve_event["output"]["context"][0]["score"] == 0.65
 
     routing_events = [e for e in trace["events"] if e["type"] == "routing"]
-    assert [e["decision"] for e in routing_events] == ["classify_route", "retrieve", "generate"]
+    assert [e["decision"] for e in routing_events] == [
+        "resolve_pending_proposal",
+        "guardrail_input",
+        "classify_route",
+        "load_memory",
+        "retrieve",
+        "generate",
+    ]
 
 
 def test_trace_records_the_error_for_an_infrastructure_failure(monkeypatch):
@@ -158,7 +167,7 @@ def test_trace_records_the_error_for_an_infrastructure_failure(monkeypatch):
     monkeypatch.setattr(tracing, "start_run", capturing_start_run)
 
     with pytest.raises(kb_rag.RetrievalServiceError):
-        graph.run_query("Any question")
+        graph.run_query("Any question", user_id=1)
 
     trace = tracing.get_trace(run_ids[0])
     assert trace is not None
@@ -174,8 +183,8 @@ def test_independent_runs_do_not_share_state(monkeypatch):
     monkeypatch.setattr(kb_rag, "retrieve", lambda question, *, k, min_score: SAMPLE_CONTEXT)
     monkeypatch.setattr(kb_rag, "generate_answer", lambda question, context: f"answer to: {question}")
 
-    result_a = graph.run_query("Question A")
-    result_b = graph.run_query("Question B")
+    result_a = graph.run_query("Question A", user_id=1)
+    result_b = graph.run_query("Question B", user_id=1)
 
     assert result_a.run_id != result_b.run_id
     assert result_a.answer == "answer to: Question A"
@@ -201,6 +210,47 @@ from app.services.rag_agent import mcp_client  # noqa: E402
 _REAL_TICKET_ID = "67982737-c496-4cc3-8a79-4106458458ad"
 
 
+def test_mcp_client_credentials_are_cached_and_refreshed(monkeypatch):
+    monkeypatch.setenv("AGENT_MCP_TOKEN_URL", "http://identity.test/token")
+    monkeypatch.setenv("AGENT_MCP_CLIENT_ID", "agent")
+    monkeypatch.setenv("AGENT_MCP_CLIENT_SECRET", "test-secret")
+    monkeypatch.setattr(mcp_client, "_token_cache", None)
+    clock = [100.0]
+    monkeypatch.setattr(mcp_client.time, "monotonic", lambda: clock[0])
+    requests = []
+
+    def post(url, *, data, timeout):
+        requests.append((url, data, timeout))
+        return mcp_client.httpx.Response(
+            200, json={"access_token": f"token-{len(requests)}", "expires_in": 100},
+            request=mcp_client.httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(mcp_client.httpx, "post", post)
+    assert mcp_client._access_token() == "token-1"
+    clock[0] = 189.0
+    assert mcp_client._access_token() == "token-1"
+    clock[0] = 190.0
+    assert mcp_client._access_token() == "token-2"
+    assert requests[0][1] == {"grant_type": "client_credentials", "client_id": "agent", "client_secret": "test-secret"}
+
+
+def test_mcp_client_static_token_compatibility(monkeypatch):
+    for name in ("AGENT_MCP_TOKEN_URL", "AGENT_MCP_CLIENT_ID", "AGENT_MCP_CLIENT_SECRET"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AGENT_MCP_ACCESS_TOKEN", "static-token")
+    assert mcp_client._access_token() == "static-token"
+
+
+def test_mcp_client_incomplete_oauth_configuration_fails_closed(monkeypatch):
+    monkeypatch.setenv("AGENT_MCP_TOKEN_URL", "http://identity.test/token")
+    monkeypatch.delenv("AGENT_MCP_CLIENT_ID", raising=False)
+    monkeypatch.delenv("AGENT_MCP_CLIENT_SECRET", raising=False)
+    monkeypatch.setenv("AGENT_MCP_ACCESS_TOKEN", "static-token")
+    with pytest.raises(RuntimeError, match="Incomplete MCP OAuth"):
+        mcp_client._access_token()
+
+
 def test_tool_only_question_calls_the_mcp_tool_and_not_rag(monkeypatch):
     retrieve_calls = []
     monkeypatch.setattr(kb_rag, "retrieve", lambda *a, **k: retrieve_calls.append(1))
@@ -217,7 +267,7 @@ def test_tool_only_question_calls_the_mcp_tool_and_not_rag(monkeypatch):
 
     monkeypatch.setattr(mcp_client, "call_tool", fake_call_tool)
 
-    result = graph.run_query(f"¿En qué estado está el ticket {_REAL_TICKET_ID}?")
+    result = graph.run_query(f"¿En qué estado está el ticket {_REAL_TICKET_ID}?", user_id=1)
 
     assert result.outcome == "answered"
     assert "open" in result.answer
@@ -226,7 +276,7 @@ def test_tool_only_question_calls_the_mcp_tool_and_not_rag(monkeypatch):
 
     trace = tracing.get_trace(result.run_id)
     nodes = [e["node"] for e in trace["events"] if e["type"] == "node"]
-    assert nodes == ["validate_question", "classify_route", "query_tool", "compose_tool_answer"]
+    assert nodes == ["validate_question", "resolve_pending_proposal", "guardrail_input", "classify_route", "load_memory", "query_tool", "compose_tool_answer"]
 
 
 def test_tool_question_for_a_nonexistent_ticket_reports_not_found_honestly(monkeypatch):
@@ -236,7 +286,7 @@ def test_tool_question_for_a_nonexistent_ticket_reports_not_found_honestly(monke
         lambda tool_name, **kwargs: {"outcome": "not_found", "ticket": None, "matches": None, "error_message": None},
     )
 
-    result = graph.run_query("¿En qué estado está el ticket BRS-999999?")
+    result = graph.run_query("¿En qué estado está el ticket BRS-999999?", user_id=1)
 
     assert result.outcome == "tool_not_found"
     assert "no encontré" in result.answer.lower()
@@ -256,7 +306,7 @@ def test_mixed_question_uses_both_the_mcp_tool_and_rag(monkeypatch):
     monkeypatch.setattr(kb_rag, "retrieve", lambda question, *, k, min_score: SAMPLE_CONTEXT)
     monkeypatch.setattr(kb_rag, "generate_answer", lambda question, context: "Policy says 15 points.")
 
-    result = graph.run_query(f"El ticket {_REAL_TICKET_ID} ¿cumple la política de resolución?")
+    result = graph.run_query(f"El ticket {_REAL_TICKET_ID} ¿cumple la política de resolución?", user_id=1)
 
     assert result.outcome == "answered"
     assert _REAL_TICKET_ID in result.answer
@@ -264,7 +314,7 @@ def test_mixed_question_uses_both_the_mcp_tool_and_rag(monkeypatch):
 
     trace = tracing.get_trace(result.run_id)
     nodes = [e["node"] for e in trace["events"] if e["type"] == "node"]
-    assert nodes == ["validate_question", "classify_route", "query_tool", "retrieve", "compose_mixed_answer"]
+    assert nodes == ["validate_question", "resolve_pending_proposal", "guardrail_input", "classify_route", "load_memory", "query_tool", "retrieve", "compose_mixed_answer"]
 
 
 def test_mixed_question_degrades_gracefully_when_the_tool_fails(monkeypatch):
@@ -279,7 +329,7 @@ def test_mixed_question_degrades_gracefully_when_the_tool_fails(monkeypatch):
     monkeypatch.setattr(kb_rag, "retrieve", lambda question, *, k, min_score: SAMPLE_CONTEXT)
     monkeypatch.setattr(kb_rag, "generate_answer", lambda question, context: "Policy says 15 points.")
 
-    result = graph.run_query("El ticket BRS-999999 ¿cumple la política de resolución?")
+    result = graph.run_query("El ticket BRS-999999 ¿cumple la política de resolución?", user_id=1)
 
     assert result.outcome == "answered_partial"
     assert "no encontré" in result.answer.lower()
@@ -290,7 +340,7 @@ def test_ambiguous_ticket_question_without_an_id_asks_for_clarification(monkeypa
     calls = {"retrieve": 0, "tool": 0}
     monkeypatch.setattr(kb_rag, "retrieve", lambda *a, **k: calls.__setitem__("retrieve", 1))
 
-    result = graph.run_query("tengo un ticket, ¿cuál es su estado?")
+    result = graph.run_query("tengo un ticket, ¿cuál es su estado?", user_id=1)
 
     assert result.outcome == "clarification_needed"
     assert "identificador" in result.answer.lower()
@@ -298,7 +348,7 @@ def test_ambiguous_ticket_question_without_an_id_asks_for_clarification(monkeypa
 
     trace = tracing.get_trace(result.run_id)
     nodes = [e["node"] for e in trace["events"] if e["type"] == "node"]
-    assert nodes == ["validate_question", "classify_route"]
+    assert nodes == ["validate_question", "resolve_pending_proposal", "guardrail_input", "classify_route"]
 
 
 def test_tool_timeout_produces_an_explicit_outcome_without_hanging(monkeypatch):
@@ -307,7 +357,7 @@ def test_tool_timeout_produces_an_explicit_outcome_without_hanging(monkeypatch):
 
     monkeypatch.setattr(mcp_client, "call_tool", slow_call_tool)
 
-    result = graph.run_query("¿En qué estado está el ticket BRS-000001?")
+    result = graph.run_query("¿En qué estado está el ticket BRS-000001?", user_id=1)
 
     assert result.outcome == "tool_timeout"
     assert "no respondió a tiempo" in result.answer.lower()
@@ -319,7 +369,7 @@ def test_tool_service_error_is_reported_without_leaking_internal_detail(monkeypa
 
     monkeypatch.setattr(mcp_client, "call_tool", boom)
 
-    result = graph.run_query("¿En qué estado está el ticket BRS-000001?")
+    result = graph.run_query("¿En qué estado está el ticket BRS-000001?", user_id=1)
 
     assert result.outcome == "tool_error"
     assert "10.0.0.9" not in result.answer
@@ -342,7 +392,7 @@ def test_invalid_tool_arguments_never_reach_the_tool(monkeypatch):
     )
 
     with pytest.raises(Exception):
-        graph.run_query("this will be routed with empty tool args")
+        graph.run_query("this will be routed with empty tool args", user_id=1)
 
 
 # ── Single active path to Incidents Manager (docs/designs/mcp-server.md
@@ -423,12 +473,12 @@ def test_agent_entrypoint_reaches_incidents_manager_only_via_mcp_client(monkeypa
     monkeypatch.setattr(incidents_module, "get_incident_by_id", fail_if_called)
     monkeypatch.setattr(incidents_module, "list_incidents", fail_if_called)
 
-    tool_result = graph.run_query("¿En qué estado está el ticket BRS-999999?")
+    tool_result = graph.run_query("¿En qué estado está el ticket BRS-999999?", user_id=1)
     assert tool_result.outcome == "tool_not_found"
     assert calls == [("query_incident", {"ticket_id": "BRS-999999"})]
 
     monkeypatch.setattr(kb_rag, "retrieve", lambda question, *, k, min_score: SAMPLE_CONTEXT)
     monkeypatch.setattr(kb_rag, "generate_answer", lambda question, context: "15 points.")
-    rag_result = graph.run_query("¿Cuántos puntos necesito para canjear Brasa Points?")
+    rag_result = graph.run_query("¿Cuántos puntos necesito para canjear Brasa Points?", user_id=1)
     assert rag_result.outcome == "answered"
     assert calls == [("query_incident", {"ticket_id": "BRS-999999"})], "RAG-only run must never call the MCP tool"

@@ -63,6 +63,8 @@ def _import_kb_rag_module(name: str) -> ModuleType:
 _retrieval = _import_kb_rag_module("retrieval")
 _generation = _import_kb_rag_module("generation")
 _kb_config = _import_kb_rag_module("config")
+_embeddings = _import_kb_rag_module("embeddings")
+_indexing = _import_kb_rag_module("indexing")
 
 # Re-exported, not re-implemented — the agent graph calls these two
 # functions exactly as the standalone pipeline's own query() does.
@@ -70,6 +72,22 @@ retrieve = _retrieval.retrieve
 generate_answer = _generation.generate_answer
 RetrievalServiceError = _retrieval.RetrievalServiceError
 GenerationServiceError = _generation.GenerationServiceError
+
+# docs/designs/agent-memory.md §4.3 — the agent-memory episode indexer
+# (app/services/rag_agent/episode_index.py) reuses this SAME embed()
+# function and the SAME get_qdrant_client(), rather than a second
+# sys.path shim — see this module's own docstring for why there must be
+# only one.
+embed = _embeddings.embed
+EmbeddingServiceError = _embeddings.EmbeddingServiceError
+get_qdrant_client = _indexing.get_qdrant_client
+EMBEDDING_DIM: int = _kb_config.EMBEDDING_DIM
+
+# docs/designs/agent-memory.md §4.3 — episode_index.py checks its own
+# configured collection name against this one before ever writing, so a
+# misconfigured AGENT_MEMORY_QDRANT_COLLECTION can never silently upsert
+# agent-memory episode points into the knowledge-base's own collection.
+RAG_COLLECTION_NAME: str = _kb_config.QDRANT_COLLECTION
 
 DEFAULT_TOP_K: int = _kb_config.DEFAULT_TOP_K
 DEFAULT_MIN_SCORE: float = _kb_config.DEFAULT_MIN_SCORE

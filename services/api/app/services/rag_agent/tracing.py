@@ -74,6 +74,42 @@ def _connect() -> sqlite3.Connection:
                 )
                 """
             )
+            # O-M11 (docs/designs/agent-memory.md §9) — the previous-turn
+            # language fallback (language.py's step 3) needs somewhere
+            # durable keyed by conversation_id, not run_id; this file is
+            # the established place for exactly this kind of ephemeral,
+            # non-relational per-conversation operational data (same
+            # reasoning checkpointing.py already gives for not using
+            # Supabase/Postgres here).
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS conversation_language (
+                    conversation_id TEXT PRIMARY KEY,
+                    language TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            # Milestone 8 Part 2 (docs/brasaland-BRIEFING.es.md) — one row
+            # per guardrail block/redirect. `session_id` is the caller's
+            # conversation_id, reused as-is (not a new identifier) so a
+            # test can group every guardrail event it triggered under the
+            # one session_id it already passed to run_query(). Never
+            # stores the triggering text itself — only which guardrail,
+            # which decision, and which of the three types
+            # (structural/content/security) — see record_guardrail_event.
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS guardrail_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT NOT NULL,
+                    guardrail TEXT NOT NULL,
+                    decision TEXT NOT NULL,
+                    guardrail_type TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
             conn.commit()
             _initialized_path = str(db_path)
     return conn
@@ -170,6 +206,75 @@ def finish_run(
             (now(), outcome, final_answer, _safe_error(error) if error else None, run_id),
         )
         conn.commit()
+
+
+def record_conversation_language(conversation_id: str, language: str) -> None:
+    """Persists THIS turn's resolved language as the fallback for the
+    next ambiguous turn in the same conversation (language.py's step 3).
+    Called unconditionally, every turn — even one whose language was
+    itself resolved via this same fallback — so the fallback value never
+    goes stale across a long run of short replies."""
+    with closing(_connect()) as conn:
+        conn.execute(
+            """
+            INSERT INTO conversation_language (conversation_id, language, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(conversation_id) DO UPDATE SET language = excluded.language, updated_at = excluded.updated_at
+            """,
+            (conversation_id, language, now()),
+        )
+        conn.commit()
+
+
+def get_conversation_language(conversation_id: str) -> str | None:
+    with closing(_connect()) as conn:
+        row = conn.execute(
+            "SELECT language FROM conversation_language WHERE conversation_id = ?", (conversation_id,)
+        ).fetchone()
+    return row[0] if row else None
+
+
+def record_guardrail_event(*, session_id: str, guardrail: str, decision: str, guardrail_type: str) -> None:
+    """Logs one guardrail block/redirect. `guardrail`/`decision` are
+    short labels (e.g. guardrail="input_guardrail", decision=
+    "instruction_override", or guardrail="output_validation:forbidden_content",
+    decision="blocked") — never the user's text or the model's rejected
+    output, so this table is safe to inspect without ever exposing a
+    secret or the sensitive content that was blocked."""
+    with closing(_connect()) as conn:
+        conn.execute(
+            "INSERT INTO guardrail_events (session_id, guardrail, decision, guardrail_type, created_at) VALUES (?, ?, ?, ?, ?)",
+            (session_id, guardrail, decision, guardrail_type, now()),
+        )
+        conn.commit()
+
+
+def get_guardrail_stats(session_id: str | None = None) -> dict[str, Any]:
+    """Aggregated counts per guardrail (and per type), optionally scoped
+    to one `session_id`. The documented way to answer "how many times did
+    each guardrail fire" — see GET /api/v1/agent/guardrail-stats."""
+    query = "SELECT guardrail, decision, guardrail_type, COUNT(*) FROM guardrail_events"
+    params: tuple[Any, ...] = ()
+    if session_id is not None:
+        query += " WHERE session_id = ?"
+        params = (session_id,)
+    query += " GROUP BY guardrail, decision, guardrail_type"
+    with closing(_connect()) as conn:
+        rows = conn.execute(query, params).fetchall()
+    by_guardrail: dict[str, int] = {}
+    by_type: dict[str, int] = {}
+    breakdown: list[dict[str, Any]] = []
+    for guardrail, decision, guardrail_type, count in rows:
+        by_guardrail[guardrail] = by_guardrail.get(guardrail, 0) + count
+        by_type[guardrail_type] = by_type.get(guardrail_type, 0) + count
+        breakdown.append({"guardrail": guardrail, "decision": decision, "guardrail_type": guardrail_type, "count": count})
+    return {
+        "session_id": session_id,
+        "total": sum(by_guardrail.values()),
+        "by_guardrail": by_guardrail,
+        "by_type": by_type,
+        "breakdown": breakdown,
+    }
 
 
 def get_trace(run_id: str) -> dict[str, Any] | None:

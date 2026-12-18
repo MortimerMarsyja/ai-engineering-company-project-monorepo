@@ -12,7 +12,7 @@ checkpointing).
 
 from __future__ import annotations
 
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 
 Outcome = Literal[
     "validation_error",
@@ -24,9 +24,10 @@ Outcome = Literal[
     "tool_timeout",
     "tool_error",
     "tool_access_denied",
+    "guardrail_blocked",
 ]
 
-Route = Literal["rag", "tool", "both", "clarify"]
+Route = Literal["rag", "tool", "both", "clarify", "correct"]
 
 
 class AgentState(TypedDict, total=False):
@@ -40,3 +41,21 @@ class AgentState(TypedDict, total=False):
     answer: str | None
     outcome: Outcome
     error: str | None
+    # docs/designs/agent-memory.md — additive only, never replacing the
+    # fields above (§5.3).
+    user_id: int | None
+    conversation_id: str | None
+    in_response_to_proposal_id: str | None
+    memory_facts: list[dict]
+    memory_episodes: list[dict]
+    proposal_decision: Any
+    proposal_resolution: Any
+    remaining_question: str | None
+    pending_proposal: dict | None
+    proposal_message: str | None
+    end_turn: bool
+    # O-M11 (docs/designs/agent-memory.md §9) — resolved once, in
+    # validate_question_node, by language.py; threaded unchanged into
+    # every node that produces user-facing text (compose.py,
+    # question_router.classify()).
+    language: str

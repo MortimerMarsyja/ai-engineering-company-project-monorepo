@@ -37,6 +37,10 @@ incidents_table = Table(
     Column("incident_date", Date, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
+    # Optional, additive (docs/designs/agent-memory.md §4.2, O-M4) — never
+    # required to resolve a ticket; gates whether an agent-memory episode
+    # proposal can ever be created for this resolution.
+    Column("resolution_notes", String, nullable=True),
 )
 
 

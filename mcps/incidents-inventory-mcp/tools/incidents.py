@@ -60,6 +60,8 @@ async def update_incident_status(args: UpdateIncidentStatusArgs) -> dict[str, An
     payload = {"status": args.status}
     if args.satisfaction_score is not None:
         payload["satisfaction_score"] = args.satisfaction_score
+    if args.resolution_notes is not None:
+        payload["resolution_notes"] = args.resolution_notes
     try:
         response = await client.request(
             "PATCH", f"/incidents/{args.incident_id}/status", json=payload
