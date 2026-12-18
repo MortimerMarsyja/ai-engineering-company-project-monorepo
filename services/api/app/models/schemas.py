@@ -871,6 +871,7 @@ class AgentQueryResponse(BaseModel):
         "tool_timeout",
         "tool_error",
         "tool_access_denied",
+        "guardrail_blocked",
     ]
     # docs/designs/agent-memory.md §3.5 — present only while a correction
     # (or, once O-M4 is adopted, an episode) proposal is pending
@@ -888,3 +889,24 @@ class AgentTraceResponse(BaseModel):
     final_answer: str | None
     error: str | None
     events: list[dict[str, Any]]
+
+
+class GuardrailStatBreakdownItem(BaseModel):
+    guardrail: str
+    decision: str
+    guardrail_type: str
+    count: int
+
+
+class GuardrailStatsResponse(BaseModel):
+    """Milestone 8 Part 2 (docs/brasaland-BRIEFING.es.md) — GET
+    /agent/guardrail-stats. `session_id=None` means "across every
+    session this trace DB has ever recorded" (see
+    tracing.get_guardrail_stats); a test passes its own conversation_id
+    to scope the count to exactly what it triggered."""
+
+    session_id: str | None
+    total: int
+    by_guardrail: dict[str, int]
+    by_type: dict[str, int]
+    breakdown: list[GuardrailStatBreakdownItem]

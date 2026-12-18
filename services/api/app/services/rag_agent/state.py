@@ -24,6 +24,7 @@ Outcome = Literal[
     "tool_timeout",
     "tool_error",
     "tool_access_denied",
+    "guardrail_blocked",
 ]
 
 Route = Literal["rag", "tool", "both", "clarify", "correct"]
