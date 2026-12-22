@@ -910,3 +910,61 @@ class GuardrailStatsResponse(BaseModel):
     by_guardrail: dict[str, int]
     by_type: dict[str, int]
     breakdown: list[GuardrailStatBreakdownItem]
+
+
+# ── RFP Intake (Milestone 9 Part 1, docs/designs/rfp-intake.md) ──
+class RfpTicketSubmissionResponse(BaseModel):
+    """POST /rfp-intake/tickets — returned immediately, before the
+    pipeline runs (§2 of the user's message: 'El endpoint responde con el
+    ticket en analyzing antes de ejecutar el pipeline')."""
+
+    ticket_id: str
+    status: Literal["analyzing"] = "analyzing"
+
+
+class RfpOpenQuestionsForDepartment(BaseModel):
+    department_id: str
+    questions: list[str]
+
+
+class RfpHandoffResponse(BaseModel):
+    departments_involved: list[str]
+    summary: str
+    open_questions_by_department: list[RfpOpenQuestionsForDepartment]
+
+
+class RfpDepartmentSectionResponse(BaseModel):
+    department_id: str
+    key_aspects: list[str]
+    open_questions: list[str]
+
+
+class RfpTicketStatusResponse(BaseModel):
+    """GET /rfp-intake/tickets/{ticket_id} — the single polling endpoint
+    the UI uses. `status` is always one of analyzing/discarded/
+    intake_complete/failed (see app.services.rfp_intake's module
+    docstring for the DB<->API status mapping). `discard_reason` is only
+    set for discarded; `failure_reason` only for failed; metadata/
+    sections/handoff only for intake_complete."""
+
+    ticket_id: str
+    status: Literal["analyzing", "discarded", "intake_complete", "failed"]
+    original_filename: str
+    discard_reason: str | None = None
+    failure_reason: str | None = None
+    document_style: str | None = None
+    client_name: str | None = None
+    location: str | None = None
+    service_type: str | None = None
+    scope: str | None = None
+    deadline: str | None = None
+    budget_range: str | None = None
+    departments_needed: list[str] | None = None
+    missing_figures: list[str] | None = None
+    char_count: int | None = None
+    word_count: int | None = None
+    flesch_kincaid_grade: float | None = None
+    flesch_kincaid_score: float | None = None
+    readability_unavailable_reason: str | None = None
+    department_sections: list[RfpDepartmentSectionResponse] = Field(default_factory=list)
+    handoff: RfpHandoffResponse | None = None
