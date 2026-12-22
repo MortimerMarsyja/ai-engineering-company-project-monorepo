@@ -43,6 +43,8 @@ dependencies = [
     # path to Incidents Manager/Inventory is now mcp_client.py, via the
     # remote mcps/incidents-inventory-mcp/ server.
     "langchain-mcp-adapters==0.3.2",
+    "py-readability-metrics>=1.4.5",
+    "markitdown[pdf]>=0.1.10",
 ]
 
 [project.scripts]
