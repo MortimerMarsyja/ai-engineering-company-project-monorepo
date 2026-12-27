@@ -1,14 +1,17 @@
-"""RFP Intake router — Milestone 9 Part 1
-(docs/brasaland-BRIEFING-arbitraje.es.md, docs/designs/rfp-intake.md).
+"""RFP Intake router — Milestone 9 Parts 1 and 2
+(docs/brasaland-BRIEFING-arbitraje.es.md, docs/designs/rfp-intake.md,
+docs/designs/rfp-response-generation.md).
 
-POST /rfp-intake/tickets                upload a PDF, create a ticket, enqueue the pipeline
-GET  /rfp-intake/tickets/{ticket_id}    poll ticket status / result
+POST /rfp-intake/tickets                           upload a PDF, create a ticket, enqueue Part 1
+GET  /rfp-intake/tickets/{ticket_id}               poll Part 1 ticket status / result
+POST /rfp-intake/tickets/{ticket_id}/response       enqueue Part 2 on an intake_complete ticket
+GET  /rfp-intake/tickets/{ticket_id}/response       poll Part 2 drafting/evaluation status / result
 
 This module owns HTTP + validation + the upload artifact + enqueueing
 ONLY — no agent logic. All pipeline logic lives in
-data/pipelines/rfp_intake/ and is invoked exclusively from
-app/tasks/rfp_intake.py's Celery task, never from here (same "router
-delegates, pipeline owns the logic" separation as
+data/pipelines/rfp_intake/ and data/pipelines/rfp_response_generation/
+and is invoked exclusively from their respective Celery tasks, never from
+here (same "router delegates, pipeline owns the logic" separation as
 app/routers/reporting.py vs data/pipelines/weekly-location-performance/).
 """
 
@@ -24,15 +27,25 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from app.core.deps import require_any_user
 from app.models.schemas import (
+    RfpComplianceEvaluationResponse,
+    RfpComplianceViolationResponse,
     RfpDepartmentSectionResponse,
+    RfpEvaluationResultResponse,
     RfpHandoffResponse,
     RfpOpenQuestionsForDepartment,
+    RfpReadabilityEvaluationResponse,
+    RfpRelevanceEvaluationResponse,
+    RfpResponseGenerationStatusResponse,
+    RfpResponseGenerationSubmissionResponse,
+    RfpResponseSectionResponse,
+    RfpSectionDraftAttemptResponse,
     RfpTicketStatusResponse,
     RfpTicketSubmissionResponse,
 )
-from app.services import rfp_intake
+from app.services import rfp_intake, rfp_response_generation
 from app.services.rfp_intake import API_STATUS_BY_DB_STATUS
 from app.tasks.rfp_intake import process_rfp_intake
+from app.tasks.rfp_response_generation import process_rfp_response_generation
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +135,17 @@ async def get_rfp_ticket(ticket_id: str, current_user: dict = Depends(require_an
 
     department_sections: list[RfpDepartmentSectionResponse] = []
     handoff_response: RfpHandoffResponse | None = None
-    if api_status == "intake_complete":
+    # Part 1's own output (key_aspects + handoff) never disappears once
+    # Part 2 starts working on the same ticket — the ticket's status just
+    # keeps advancing past intake_complete (see
+    # app.services.rfp_intake's module docstring).
+    if api_status in (
+        "intake_complete",
+        "drafting",
+        "under_evaluation",
+        "needs_human_review",
+        "awaiting_approval",
+    ):
         department_sections = [
             RfpDepartmentSectionResponse(
                 department_id=section["department_id"],
@@ -164,4 +187,117 @@ async def get_rfp_ticket(ticket_id: str, current_user: dict = Depends(require_an
         readability_unavailable_reason=ticket["readability_unavailable_reason"],
         department_sections=department_sections,
         handoff=handoff_response,
+    )
+
+
+def _attempt_response(attempt: dict) -> RfpSectionDraftAttemptResponse:
+    draft = attempt["draft_content"]
+    return RfpSectionDraftAttemptResponse(
+        attempt_number=attempt["attempt_number"],
+        body=draft["body"],
+        confirmed_items=draft["confirmed_items"],
+        pending_validation=draft["pending_validation"],
+        evaluation=RfpEvaluationResultResponse(
+            readability=RfpReadabilityEvaluationResponse(
+                passed=attempt["readability_pass"],
+                score=attempt["readability_score"],
+                details=attempt["readability_details"]["text"],
+            ),
+            relevance=RfpRelevanceEvaluationResponse(
+                passed=attempt["relevance_pass"],
+                missing_aspects=attempt["relevance_missing_aspects"],
+            ),
+            compliance=RfpComplianceEvaluationResponse(
+                passed=attempt["compliance_pass"],
+                rule_ids=attempt["compliance_rule_ids"],
+                violations=[RfpComplianceViolationResponse(**v) for v in attempt["compliance_violations"]],
+            ),
+            overall_pass=attempt["overall_pass"],
+            feedback_for_generator=attempt["feedback_for_generator"],
+        ),
+    )
+
+
+@router.post(
+    "/tickets/{ticket_id}/response",
+    response_model=RfpResponseGenerationSubmissionResponse,
+    status_code=202,
+)
+async def start_response_generation(ticket_id: str, current_user: dict = Depends(require_any_user)):
+    """Enqueues Part 2 for an already intake_complete (or later) ticket.
+    Never re-reads the PDF — Part 2 only consumes what Part 1 persisted
+    (see app/tasks/rfp_response_generation.py's module docstring)."""
+    ticket = rfp_intake.get_ticket(ticket_id)
+    if ticket is None:
+        raise HTTPException(status_code=404, detail="Ticket not found.")
+
+    api_status = API_STATUS_BY_DB_STATUS[ticket["status"]]
+    if api_status in ("analyzing", "discarded", "failed"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Ticket is '{api_status}' — Part 2 requires an intake_complete ticket.",
+        )
+
+    # Set the ticket to `drafting` SYNCHRONOUSLY before enqueueing — same
+    # "the row must already reflect the new phase the instant the client
+    # gets its response" reasoning as Part 1's create_ticket(). Without
+    # this, a client polling GET .../response immediately after this 202
+    # could still see the ticket in its PREVIOUS state (intake_complete,
+    # or a prior failed/needs_human_review retry) before the Celery task
+    # has had a chance to run its own first on_phase_change callback —
+    # and GET .../response 409s on any status outside the Part 2/3 set,
+    # so that race would surface as a spurious error to a caller that
+    # polls right away (found via the real end-to-end smoke test).
+    rfp_response_generation.set_phase_status(ticket_id, "drafting")
+
+    try:
+        process_rfp_response_generation.apply_async(args=[ticket_id], task_id=f"response-{ticket_id}-{uuid.uuid4()}")
+    except Exception as exc:
+        logger.exception("Failed to enqueue RFP Response Generation pipeline for ticket %s", ticket_id)
+        rfp_intake.mark_failed(ticket_id, reason=f"Could not enqueue Part 2: {exc}")
+        raise HTTPException(
+            status_code=503,
+            detail="Could not start the RFP response generation pipeline. Please try again.",
+        )
+
+    return RfpResponseGenerationSubmissionResponse(ticket_id=ticket_id)
+
+
+@router.get("/tickets/{ticket_id}/response", response_model=RfpResponseGenerationStatusResponse)
+async def get_response_generation_status(ticket_id: str, current_user: dict = Depends(require_any_user)):
+    ticket = rfp_intake.get_ticket(ticket_id)
+    if ticket is None:
+        raise HTTPException(status_code=404, detail="Ticket not found.")
+
+    api_status = API_STATUS_BY_DB_STATUS[ticket["status"]]
+    if api_status not in ("drafting", "under_evaluation", "needs_human_review", "awaiting_approval", "failed"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Ticket is '{api_status}' — Part 2 has not been started for this ticket.",
+        )
+
+    sections: list[RfpResponseSectionResponse] = []
+    if api_status in ("needs_human_review", "awaiting_approval"):
+        handoff = rfp_response_generation.get_response_handoff(ticket_id)
+        if handoff is not None:
+            for section in handoff["sections"]:
+                # attempts is always non-empty here: record_section_attempt()
+                # persists at least one row per department before
+                # save_response_handoff_and_finalize() ever runs (see
+                # app/tasks/rfp_response_generation.py).
+                attempts = rfp_response_generation.get_section_attempts(ticket_id, section["department_id"])
+                sections.append(
+                    RfpResponseSectionResponse(
+                        department_id=section["department_id"],
+                        status=section["status"],
+                        attempts_used=section["attempts_used"],
+                        final_draft=_attempt_response(attempts[-1]),
+                        attempts=[_attempt_response(a) for a in attempts],
+                    )
+                )
+
+    return RfpResponseGenerationStatusResponse(
+        ticket_id=ticket["id"],
+        status=api_status,
+        sections=sections,
     )

@@ -34,7 +34,7 @@ celery_app = Celery(
     "brasaland",
     broker=settings.REDIS_URL,
     backend=settings.REDIS_URL,
-    include=["app.tasks.incidents", "app.tasks.agent_memory", "app.tasks.rfp_intake"],
+    include=["app.tasks.incidents", "app.tasks.agent_memory", "app.tasks.rfp_intake", "app.tasks.rfp_response_generation"],
 )
 
 celery_app.conf.update(
