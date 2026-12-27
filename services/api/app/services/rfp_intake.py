@@ -9,12 +9,16 @@ Status mapping (docs/brasaland-BRIEFING-arbitraje.es.md §2.3's table vs.
 this API's wire contract, per the user's own explicit instruction that
 the API expose exactly `intake_complete` / `discarded`):
 
-  briefing status      | DB value            | API status
-  ----------------------|----------------------|------------------
-  analizando            | analizando           | analyzing
-  descartado            | descartado           | discarded
-  analisis_completo     | analisis_completo    | intake_complete
-  (not in the briefing) | failed               | failed
+  briefing status        | DB value             | API status
+  ------------------------|-----------------------|------------------
+  analizando              | analizando            | analyzing
+  descartado              | descartado            | discarded
+  analisis_completo       | analisis_completo     | intake_complete
+  generando_borrador      | generando_borrador    | drafting
+  en_evaluación           | en_evaluación         | under_evaluation
+  needs_human_review      | needs_human_review    | needs_human_review
+  esperando_aprobación    | esperando_aprobación  | awaiting_approval
+  (not in the briefing)   | failed                | failed
 
 `failed` is NOT one of the briefing's Part-1 states — it is this
 implementation's answer to "define cómo se detectan y recuperan los
@@ -22,6 +26,15 @@ fallos de encolado o procesamiento": a technical error (an unhandled
 exception, an LLM gateway failure) must never be reported as `descartado`
 (discarded), which this module reserves exclusively for a classifier
 rejection. See `mark_failed()`'s docstring.
+
+The last four rows are Milestone 9 Part 2's states (added by
+app/services/rfp_response_generation.py, which owns the Part 2 tables
+but reuses THIS module's `rfp_tickets_table`/status constants/mapping as
+the single source of truth for the shared `status` column — see that
+module's docstring for why). `esperando_aprobación` is Part 3's own
+state per the briefing's table (not an invented one): Part 2 transitions
+a ticket into it once every active section has approved, but does not
+implement Part 3's actual approval/arbitration workflow.
 """
 
 from __future__ import annotations
@@ -46,12 +59,22 @@ STATUS_DISCARDED = "descartado"
 STATUS_COMPLETE = "analisis_completo"
 STATUS_FAILED = "failed"
 
+# Milestone 9 Part 2/3 states — see app/services/rfp_response_generation.py.
+STATUS_DRAFTING = "generando_borrador"
+STATUS_UNDER_EVALUATION = "en_evaluación"
+STATUS_NEEDS_HUMAN_REVIEW = "needs_human_review"
+STATUS_AWAITING_APPROVAL = "esperando_aprobación"
+
 # API-facing aliases — see module docstring's mapping table.
 API_STATUS_BY_DB_STATUS = {
     STATUS_ANALYZING: "analyzing",
     STATUS_DISCARDED: "discarded",
     STATUS_COMPLETE: "intake_complete",
     STATUS_FAILED: "failed",
+    STATUS_DRAFTING: "drafting",
+    STATUS_UNDER_EVALUATION: "under_evaluation",
+    STATUS_NEEDS_HUMAN_REVIEW: "needs_human_review",
+    STATUS_AWAITING_APPROVAL: "awaiting_approval",
 }
 
 

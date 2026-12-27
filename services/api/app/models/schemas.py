@@ -941,14 +941,27 @@ class RfpDepartmentSectionResponse(BaseModel):
 
 class RfpTicketStatusResponse(BaseModel):
     """GET /rfp-intake/tickets/{ticket_id} — the single polling endpoint
-    the UI uses. `status` is always one of analyzing/discarded/
-    intake_complete/failed (see app.services.rfp_intake's module
-    docstring for the DB<->API status mapping). `discard_reason` is only
-    set for discarded; `failure_reason` only for failed; metadata/
-    sections/handoff only for intake_complete."""
+    the UI uses. `status` is one of analyzing/discarded/intake_complete/
+    failed (Part 1) or drafting/under_evaluation/needs_human_review/
+    awaiting_approval (Part 2/3 — the SAME `rfp_tickets.status` column
+    keeps advancing once Part 2 starts on an intake_complete ticket, see
+    app.services.rfp_intake's module docstring for the full DB<->API
+    status mapping). `discard_reason` is only set for discarded;
+    `failure_reason` only for failed; metadata/sections/handoff are set
+    from intake_complete onward (Part 1's output never disappears once
+    Part 2 starts working on the same ticket)."""
 
     ticket_id: str
-    status: Literal["analyzing", "discarded", "intake_complete", "failed"]
+    status: Literal[
+        "analyzing",
+        "discarded",
+        "intake_complete",
+        "failed",
+        "drafting",
+        "under_evaluation",
+        "needs_human_review",
+        "awaiting_approval",
+    ]
     original_filename: str
     discard_reason: str | None = None
     failure_reason: str | None = None
@@ -968,3 +981,74 @@ class RfpTicketStatusResponse(BaseModel):
     readability_unavailable_reason: str | None = None
     department_sections: list[RfpDepartmentSectionResponse] = Field(default_factory=list)
     handoff: RfpHandoffResponse | None = None
+
+
+class RfpResponseGenerationSubmissionResponse(BaseModel):
+    """POST /rfp-intake/tickets/{ticket_id}/response — returned
+    immediately, before Part 2's generate/evaluate cycle runs."""
+
+    ticket_id: str
+    status: Literal["drafting"] = "drafting"
+
+
+class RfpReadabilityEvaluationResponse(BaseModel):
+    passed: bool
+    score: float | None
+    details: str
+
+
+class RfpRelevanceEvaluationResponse(BaseModel):
+    passed: bool
+    missing_aspects: list[str]
+
+
+class RfpComplianceViolationResponse(BaseModel):
+    rule_id: str
+    reason: str
+    excerpt: str
+
+
+class RfpComplianceEvaluationResponse(BaseModel):
+    passed: bool
+    rule_ids: list[str]
+    violations: list[RfpComplianceViolationResponse]
+
+
+class RfpEvaluationResultResponse(BaseModel):
+    readability: RfpReadabilityEvaluationResponse
+    relevance: RfpRelevanceEvaluationResponse
+    compliance: RfpComplianceEvaluationResponse
+    overall_pass: bool
+    feedback_for_generator: str | None = None
+
+
+class RfpSectionDraftAttemptResponse(BaseModel):
+    attempt_number: int
+    body: str
+    confirmed_items: list[str]
+    pending_validation: list[str]
+    evaluation: RfpEvaluationResultResponse
+
+
+class RfpResponseSectionResponse(BaseModel):
+    """One department's Part 2 outcome — `status` is `approved` or
+    `needs_human_review` (the latter means the section exhausted its
+    attempt budget; its `final_evaluation` still shows exactly what kept
+    failing, so Sales/Part 3 can see why it's provisional)."""
+
+    department_id: str
+    status: Literal["approved", "needs_human_review"]
+    attempts_used: int
+    final_draft: RfpSectionDraftAttemptResponse
+    attempts: list[RfpSectionDraftAttemptResponse] = Field(default_factory=list)
+
+
+class RfpResponseGenerationStatusResponse(BaseModel):
+    """GET /rfp-intake/tickets/{ticket_id}/response — Part 2/3 polling
+    endpoint, separate from Part 1's GET /rfp-intake/tickets/{ticket_id}
+    so Part 1's existing contract/tests are never touched by this
+    addition."""
+
+    ticket_id: str
+    status: Literal["drafting", "under_evaluation", "needs_human_review", "awaiting_approval", "failed"]
+    sections: list[RfpResponseSectionResponse] = Field(default_factory=list)
