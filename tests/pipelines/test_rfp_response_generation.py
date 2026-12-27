@@ -248,6 +248,58 @@ def test_ticket_status_is_awaiting_approval_when_every_section_approves(monkeypa
 
 
 # ---------------------------------------------------------------------
+# Cross-department concurrency: a slow evaluator in one department must
+# not block another department's generation/evaluation.
+# ---------------------------------------------------------------------
+
+
+def test_a_slow_evaluator_in_one_department_does_not_block_another_department(monkeypatch):
+    import threading
+
+    operaciones_finished = threading.Event()
+    _PASSING_BODY = "Calidad consistente, experiencia cálida, velocidad de servicio. Válido por 30 días."
+
+    def fake_call_structured(*, system_prompt, user_prompt, **kwargs):
+        is_relevance_call = "check whether a proposal section" in system_prompt.lower()
+        if is_relevance_call:
+            if "MARKETING_SLOW_TOKEN" in user_prompt:
+                # Simulate marketing's relevance evaluator being slow. This
+                # can only return without timing out if `operaciones`'
+                # entire generate+evaluate cycle genuinely ran to
+                # completion WHILE marketing was still blocked here --
+                # i.e. the two departments ran concurrently, not one
+                # after the other.
+                assert operaciones_finished.wait(timeout=5), (
+                    "operaciones never finished while marketing's evaluator was "
+                    "still blocked -- departments are not running concurrently"
+                )
+            return {"missing_aspects": []}
+        return {"body": _PASSING_BODY, "confirmed_items": [], "pending_validation": []}
+
+    monkeypatch.setattr(generator.llm_client, "call_structured", fake_call_structured)
+    monkeypatch.setattr(evaluators.llm_client, "call_structured", fake_call_structured)
+
+    original_run_department_cycle = orchestrator.run_department_response_cycle
+
+    def tracking_run_department_cycle(department_id, **kwargs):
+        result = original_run_department_cycle(department_id, **kwargs)
+        if department_id == "operaciones":
+            operaciones_finished.set()
+        return result
+
+    monkeypatch.setattr(orchestrator, "run_department_response_cycle", tracking_run_department_cycle)
+
+    result = orchestrator.run_response_generation(
+        [
+            DepartmentSectionInput(department_id="marketing", key_aspects=["MARKETING_SLOW_TOKEN"], open_questions=[]),
+            DepartmentSectionInput(department_id="operaciones", key_aspects=["OPERACIONES_FAST_TOKEN"], open_questions=[]),
+        ]
+    )
+
+    assert all(r.status == "approved" for r in result.department_results)
+
+
+# ---------------------------------------------------------------------
 # Part 1 independence: Part 2 never touches a PDF / converter.
 # ---------------------------------------------------------------------
 

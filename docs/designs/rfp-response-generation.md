@@ -102,7 +102,9 @@ needs:
 
 **Real concurrency**: readability and compliance (pure/fast) and
 relevance (the one LLM call) all run via `asyncio.to_thread` under one
-`asyncio.gather` — not a sequential call dressed up as parallel.
+`asyncio.gather` — not a sequential call dressed up as parallel. This is
+concurrency WITHIN one department's section version; see §5bis for the
+separate, outer layer of concurrency ACROSS departments.
 
 **Aggregation without a race**: the three results exist only as local
 return values inside `_evaluate_section_async` until `asyncio.gather`
@@ -186,6 +188,27 @@ ticket): `sections[]`, each with `department_id`, `status`
 approved one by its `status` field alone, no re-derivation needed. The
 ticket remains queryable (`GET /rfp-intake/tickets/{id}/response`) after
 a section exhausts its attempts — it is never "lost."
+
+## 5bis. Cross-department concurrency (fixed in the acceptance-review pass)
+
+A later acceptance review found that `run_response_generation`
+(`orchestrator.py`) processed departments with a plain sequential list
+comprehension: a slow evaluator in one department's `asyncio.gather`
+blocked every other department from even starting its own generation
+step. This violated the explicit requirement that "un evaluador lento
+en un departamento no impide que otro departamento siga generando y
+evaluando su sección." Fixed by running each department's full
+`run_department_response_cycle` in its own OS thread via
+`concurrent.futures.ThreadPoolExecutor` — threads rather than asyncio
+because each department's cycle already spins up its own event loop
+(`evaluators.evaluate_section`'s `asyncio.run`), so nesting an outer
+asyncio layer around that would raise. Proven with
+`tests/pipelines/test_rfp_response_generation.py::
+test_a_slow_evaluator_in_one_department_does_not_block_another_department`,
+which blocks one department's relevance evaluator on a `threading.Event`
+that only the OTHER department's completed cycle can set — confirmed to
+deadlock/time out against the old sequential code and pass against the
+fix.
 
 ## 6. Real bug found and fixed during this pass
 
@@ -281,8 +304,10 @@ LLM calls each, run serially).
   pass + 6 new persistence-layer tests in
   `services/api/tests/test_rfp_response_generation.py`).
 - `uv run --project services/api pytest -q tests/pipelines/` →
-  **52 passed** (39 before this pass + 13 new pipeline unit tests in
-  `tests/pipelines/test_rfp_response_generation.py`).
+  **53 passed** (39 before this pass + 13 new pipeline unit tests in
+  `tests/pipelines/test_rfp_response_generation.py` + 1 new
+  cross-department concurrency test added in the acceptance-review
+  pass, see §5bis).
 
 No commit was made for this work — left in the working tree on
 `feature/rfp-response-generation`, per this session's standing
@@ -299,11 +324,6 @@ convention of never committing without explicit instruction.
   which is Part 3/synthesis territory, out of scope here.
 - Readability's grade-16.0 threshold is a documented design decision, not
   a number the briefing specifies.
-- No cross-department parallelism: departments are processed
-  sequentially (only the 3 evaluators WITHIN one section-version run
-  concurrently) — a documented simplification, not a requirement
-  violation (the user's message asks for parallel evaluation of one
-  section's 3 evaluators, not parallel departments).
 - Part 3 (approvals per department + CEO threshold + conflict
   arbitration) is out of scope for this pass, per the briefing's own
   Part 1/2/3 split — this pass only performs the correct state

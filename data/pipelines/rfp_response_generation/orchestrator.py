@@ -16,6 +16,7 @@ property data/pipelines/rfp_intake/ already established.
 
 from __future__ import annotations
 
+import concurrent.futures
 from dataclasses import dataclass, field
 from typing import Callable, Literal
 
@@ -118,13 +119,32 @@ def run_response_generation(
     *,
     on_phase_change: PhaseCallback | None = None,
 ) -> ResponseGenerationResult:
-    department_results = [
-        run_department_response_cycle(
-            section.department_id,
-            key_aspects=section.key_aspects,
-            open_questions=section.open_questions,
-            on_phase_change=on_phase_change,
-        )
-        for section in department_sections
-    ]
+    """Runs every active department's generate<->evaluate cycle
+    CONCURRENTLY in its own worker thread — §3 of the user's message:
+    "un evaluador lento en un departamento no impide que otro
+    departamento siga generando y evaluando su sección". Each
+    department's own 3 evaluators were already parallel (evaluators.py's
+    asyncio.gather); this is the outer layer of parallelism, across
+    departments, so a slow department never blocks another's progress.
+    Threads (not asyncio) because `run_department_response_cycle` is a
+    synchronous call chain that itself spins up its own event loop
+    (evaluators.evaluate_section's asyncio.run) — a plain OS thread per
+    department avoids nesting event loops. See
+    tests/pipelines/test_rfp_response_generation.py's concurrency test.
+    """
+    if not department_sections:
+        return ResponseGenerationResult(department_results=[])
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(department_sections)) as executor:
+        futures = [
+            executor.submit(
+                run_department_response_cycle,
+                section.department_id,
+                key_aspects=section.key_aspects,
+                open_questions=section.open_questions,
+                on_phase_change=on_phase_change,
+            )
+            for section in department_sections
+        ]
+        department_results = [future.result() for future in futures]
     return ResponseGenerationResult(department_results=department_results)
