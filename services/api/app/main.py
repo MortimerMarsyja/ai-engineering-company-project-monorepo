@@ -25,6 +25,7 @@ from app.routers import (
     profiles,
     records,
     reporting,
+    rfp_intake,
     sales_forecast,
     suppliers,
     tasks,
@@ -108,6 +109,7 @@ def create_app() -> FastAPI:
     application.include_router(allowed_emails.router, prefix=settings.API_V1_PREFIX)
     application.include_router(tasks.router, prefix=settings.API_V1_PREFIX)
     application.include_router(agent.router, prefix=settings.API_V1_PREFIX)
+    application.include_router(rfp_intake.router, prefix=settings.API_V1_PREFIX)
 
     return application
 

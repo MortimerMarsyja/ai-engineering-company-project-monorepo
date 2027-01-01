@@ -7,6 +7,7 @@ import {
   BarChart3,
   Boxes,
   ClipboardList,
+  FileText,
   Gauge,
   Handshake,
   LogOut,
@@ -65,6 +66,7 @@ const navigation: {
   { name: "Locations", href: "/locations", icon: MapPin, activeMatch: ["/locations"] },
   { name: "Orders", href: "/orders", icon: ClipboardList, activeMatch: ["/orders"] },
   { name: "Incidents", href: "/incidents", icon: TriangleAlert, activeMatch: ["/incidents"] },
+  { name: "RFP Intake", href: "/rfp-intake", icon: FileText, activeMatch: ["/rfp-intake"] },
   {
     name: "Reports",
     href: "/reports",
