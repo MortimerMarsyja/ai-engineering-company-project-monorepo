@@ -7,6 +7,7 @@ import PageHeader from "@/components/PageHeader";
 import Card from "@/components/Card";
 import ErrorState from "@/components/ErrorState";
 import Button from "@/components/Button";
+import RfpApprovalPanel from "@/components/RfpApprovalPanel";
 import { uploadRfp, fetchRfpTicket } from "@/lib/rfp-intake-api";
 import type { RfpTicketStatusDetail } from "@/lib/rfp-intake";
 
@@ -154,11 +155,29 @@ function RfpIntakeContent() {
   );
 }
 
+// Part 1's own metadata/handoff never disappears once Part 2/3 start
+// working on the same ticket (see app.services.rfp_intake's module
+// docstring) — so this card keeps showing it, and the Part 2/3 panel
+// below it, for every status from intake_complete onward.
+const INTAKE_COMPLETE_OR_LATER: RfpTicketStatusDetail["status"][] = [
+  "intake_complete",
+  "drafting",
+  "under_evaluation",
+  "needs_human_review",
+  "waiting_for_approval",
+  "done",
+];
+
 const STATUS_LABEL: Record<RfpTicketStatusDetail["status"], string> = {
   analyzing: "Analyzing…",
   discarded: "Discarded",
   intake_complete: "Intake complete",
   failed: "Failed",
+  drafting: "Drafting…",
+  under_evaluation: "Under evaluation…",
+  needs_human_review: "Needs human review",
+  waiting_for_approval: "Waiting for approval",
+  done: "Done",
 };
 
 const STATUS_CLASSNAME: Record<RfpTicketStatusDetail["status"], string> = {
@@ -166,6 +185,11 @@ const STATUS_CLASSNAME: Record<RfpTicketStatusDetail["status"], string> = {
   discarded: "bg-zinc-100 text-zinc-600 border-zinc-200",
   intake_complete: "bg-emerald-50 text-emerald-700 border-emerald-200",
   failed: "bg-error-bg text-brasa-error border-error-border",
+  drafting: "bg-amber-50 text-amber-700 border-amber-200",
+  under_evaluation: "bg-amber-50 text-amber-700 border-amber-200",
+  needs_human_review: "bg-amber-50 text-amber-700 border-amber-200",
+  waiting_for_approval: "bg-amber-50 text-amber-700 border-amber-200",
+  done: "bg-emerald-50 text-emerald-700 border-emerald-200",
 };
 
 function RfpTicketCard({ ticket }: { ticket: RfpTicketStatusDetail }) {
@@ -181,7 +205,7 @@ function RfpTicketCard({ ticket }: { ticket: RfpTicketStatusDetail }) {
             className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${STATUS_CLASSNAME[ticket.status]}`}
             role="status"
           >
-            {ticket.status === "analyzing" ? (
+            {ticket.status === "analyzing" || ticket.status === "drafting" || ticket.status === "under_evaluation" ? (
               <Loader className="mr-1 size-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />
             ) : null}
             {STATUS_LABEL[ticket.status]}
@@ -199,7 +223,7 @@ function RfpTicketCard({ ticket }: { ticket: RfpTicketStatusDetail }) {
           <ErrorState message={`Processing failed: ${ticket.failure_reason}`} />
         ) : null}
 
-        {ticket.status === "intake_complete" ? (
+        {INTAKE_COMPLETE_OR_LATER.includes(ticket.status) ? (
           <div className="mt-4 space-y-4">
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
               <Field label="Client" value={ticket.client_name} />
@@ -256,6 +280,7 @@ function RfpTicketCard({ ticket }: { ticket: RfpTicketStatusDetail }) {
                 ))}
               </div>
             ) : null}
+            <RfpApprovalPanel ticketId={ticket.ticket_id} ticketStatus={ticket.status} />
           </div>
         ) : null}
       </div>

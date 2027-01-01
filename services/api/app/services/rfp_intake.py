@@ -17,7 +17,8 @@ the API expose exactly `intake_complete` / `discarded`):
   generando_borrador      | generando_borrador    | drafting
   en_evaluación           | en_evaluación         | under_evaluation
   needs_human_review      | needs_human_review    | needs_human_review
-  esperando_aprobación    | esperando_aprobación  | awaiting_approval
+  esperando_aprobación    | esperando_aprobación  | waiting_for_approval
+  terminado               | terminado             | done
   (not in the briefing)   | failed                | failed
 
 `failed` is NOT one of the briefing's Part-1 states — it is this
@@ -27,14 +28,25 @@ exception, an LLM gateway failure) must never be reported as `descartado`
 (discarded), which this module reserves exclusively for a classifier
 rejection. See `mark_failed()`'s docstring.
 
-The last four rows are Milestone 9 Part 2's states (added by
+The next four rows are Milestone 9 Part 2's states (added by
 app/services/rfp_response_generation.py, which owns the Part 2 tables
 but reuses THIS module's `rfp_tickets_table`/status constants/mapping as
 the single source of truth for the shared `status` column — see that
-module's docstring for why). `esperando_aprobación` is Part 3's own
-state per the briefing's table (not an invented one): Part 2 transitions
-a ticket into it once every active section has approved, but does not
-implement Part 3's actual approval/arbitration workflow.
+module's docstring for why). `esperando_aprobación`/`terminado` are Part
+3's own states per the briefing's table (not invented): Part 2
+transitions a ticket into `esperando_aprobación` once every active
+section has approved; Part 3 (app/services/rfp_approval_completion.py)
+owns it from there, including the transition into `terminado`.
+
+`esperando_aprobación`'s API alias is `waiting_for_approval`, NOT
+`awaiting_approval` — a deliberate rename from Part 2's own originally
+shipped wire value, made when Part 3 was implemented, at the explicit,
+literal request of the person who wrote Part 3's acceptance criteria
+(criterion 12 named this exact string). This is a breaking change to an
+already-PR'd Part 2 contract (PR #21) — flagged here, not hidden,
+because every API-facing Literal/test referencing the old
+`awaiting_approval` string was updated in the SAME commit as Part 3's
+implementation (see docs/designs/rfp-approval-completion.md §1).
 """
 
 from __future__ import annotations
@@ -65,6 +77,9 @@ STATUS_UNDER_EVALUATION = "en_evaluación"
 STATUS_NEEDS_HUMAN_REVIEW = "needs_human_review"
 STATUS_AWAITING_APPROVAL = "esperando_aprobación"
 
+# Milestone 9 Part 3's own terminal state — see app/services/rfp_approval_completion.py.
+STATUS_DONE = "terminado"
+
 # API-facing aliases — see module docstring's mapping table.
 API_STATUS_BY_DB_STATUS = {
     STATUS_ANALYZING: "analyzing",
@@ -74,7 +89,8 @@ API_STATUS_BY_DB_STATUS = {
     STATUS_DRAFTING: "drafting",
     STATUS_UNDER_EVALUATION: "under_evaluation",
     STATUS_NEEDS_HUMAN_REVIEW: "needs_human_review",
-    STATUS_AWAITING_APPROVAL: "awaiting_approval",
+    STATUS_AWAITING_APPROVAL: "waiting_for_approval",
+    STATUS_DONE: "done",
 }
 
 

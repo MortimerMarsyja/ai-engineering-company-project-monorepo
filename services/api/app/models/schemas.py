@@ -943,13 +943,13 @@ class RfpTicketStatusResponse(BaseModel):
     """GET /rfp-intake/tickets/{ticket_id} — the single polling endpoint
     the UI uses. `status` is one of analyzing/discarded/intake_complete/
     failed (Part 1) or drafting/under_evaluation/needs_human_review/
-    awaiting_approval (Part 2/3 — the SAME `rfp_tickets.status` column
-    keeps advancing once Part 2 starts on an intake_complete ticket, see
-    app.services.rfp_intake's module docstring for the full DB<->API
-    status mapping). `discard_reason` is only set for discarded;
-    `failure_reason` only for failed; metadata/sections/handoff are set
-    from intake_complete onward (Part 1's output never disappears once
-    Part 2 starts working on the same ticket)."""
+    waiting_for_approval/done (Part 2/3 — the SAME `rfp_tickets.status`
+    column keeps advancing once Part 2 starts on an intake_complete
+    ticket, see app.services.rfp_intake's module docstring for the full
+    DB<->API status mapping). `discard_reason` is only set for
+    discarded; `failure_reason` only for failed; metadata/sections/
+    handoff are set from intake_complete onward (Part 1's output never
+    disappears once Part 2/3 start working on the same ticket)."""
 
     ticket_id: str
     status: Literal[
@@ -960,7 +960,8 @@ class RfpTicketStatusResponse(BaseModel):
         "drafting",
         "under_evaluation",
         "needs_human_review",
-        "awaiting_approval",
+        "waiting_for_approval",
+        "done",
     ]
     original_filename: str
     discard_reason: str | None = None
@@ -1050,5 +1051,114 @@ class RfpResponseGenerationStatusResponse(BaseModel):
     addition."""
 
     ticket_id: str
-    status: Literal["drafting", "under_evaluation", "needs_human_review", "awaiting_approval", "failed"]
+    status: Literal["drafting", "under_evaluation", "needs_human_review", "waiting_for_approval", "done", "failed"]
     sections: list[RfpResponseSectionResponse] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------
+# Milestone 9 Part 3 — approval, arbitration, final document.
+# ---------------------------------------------------------------------
+
+
+class RfpApprovalWorkflowStartResponse(BaseModel):
+    """POST /rfp-intake/tickets/{ticket_id}/approval/start."""
+
+    ticket_id: str
+    status: Literal["waiting_for_approval"] = "waiting_for_approval"
+
+
+class RfpDepartmentApprovalResponse(BaseModel):
+    department_id: str
+    approval_status: Literal["pendiente", "aprobado", "rechazado"]
+    attempt_number: int
+    request_changes_count: int
+    request_changes_remaining: int
+    is_pending_decision: bool
+    draft: RfpSectionDraftAttemptResponse | None = None
+    approver: str | None = None
+    decision_notes: str | None = None
+    approved_at: str | None = None
+
+
+class RfpCeoApprovalResponse(BaseModel):
+    required: bool
+    estimated_annual_value: float | None = None
+    approval_status: Literal["pendiente", "aprobado", "rechazado"]
+    is_pending_decision: bool
+    approver: str | None = None
+    approved_at: str | None = None
+
+
+class RfpArbitrationEventResponse(BaseModel):
+    id: str
+    trigger_id: Literal["cost-vs-feasibility", "setup-sla-breach", "ceo-threshold"]
+    arbiter: str
+    reason: str
+    affected_department_ids: list[str]
+    status: Literal["open", "resolved"]
+    created_at: str
+    resolved_at: str | None = None
+
+
+class RfpFinalDocumentSectionResponse(BaseModel):
+    department_id: str
+    draft: dict
+    evaluation: dict
+    approver: str | None = None
+    approved_at: str | None = None
+
+
+class RfpFinalDocumentResponse(BaseModel):
+    ticket_id: str
+    sections: list[RfpFinalDocumentSectionResponse]
+    total_estimated_value: float | None = None
+    generated_at: str
+
+
+class RfpApprovalStatusResponse(BaseModel):
+    """GET /rfp-intake/tickets/{ticket_id}/approval — Part 3's own
+    polling endpoint, separate from Part 2's GET .../response."""
+
+    ticket_id: str
+    status: Literal["waiting_for_approval", "done", "failed"]
+    departments: list[RfpDepartmentApprovalResponse] = Field(default_factory=list)
+    ceo: RfpCeoApprovalResponse | None = None
+    arbitration_events: list[RfpArbitrationEventResponse] = Field(default_factory=list)
+    final_document: RfpFinalDocumentResponse | None = None
+
+
+class RfpDecisionRequest(BaseModel):
+    decision: Literal["approve", "reject", "request_changes"]
+    approver: str
+    reviewed_attempt_number: int
+    notes: str | None = None
+
+
+class RfpCeoDecisionRequest(BaseModel):
+    decision: Literal["approve", "reject"]
+    approver: str
+
+
+class RfpDecisionHistoryEntryResponse(BaseModel):
+    """GET .../approval/{department_id}/history — criterion 6's
+    "consultar su historial", one row per decision ever applied."""
+
+    decision: Literal["approve", "reject", "request_changes"]
+    approver: str
+    notes: str | None = None
+    resulting_approval_status: Literal["pendiente", "aprobado", "rechazado"]
+    resulting_attempt_number: int
+    created_at: str
+
+
+class RfpDecisionAcceptedResponse(BaseModel):
+    """POST .../approval/{department_id}/resume and .../approval/ceo/resume
+    — returned immediately after the synchronous validation passes and
+    the task is enqueued (same "submission response, poll for the
+    result" convention as RfpResponseGenerationSubmissionResponse).
+    Poll GET .../approval for the applied decision."""
+
+    ticket_id: str
+    department_id: str | None = None
+    decision: str
+    status: Literal["accepted"] = "accepted"

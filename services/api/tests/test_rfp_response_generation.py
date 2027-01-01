@@ -28,7 +28,8 @@ def test_status_mapping_covers_every_part2_and_part3_state():
         (rfp_intake.STATUS_DRAFTING, "drafting"),
         (rfp_intake.STATUS_UNDER_EVALUATION, "under_evaluation"),
         (rfp_intake.STATUS_NEEDS_HUMAN_REVIEW, "needs_human_review"),
-        (rfp_intake.STATUS_AWAITING_APPROVAL, "awaiting_approval"),
+        (rfp_intake.STATUS_AWAITING_APPROVAL, "waiting_for_approval"),
+        (rfp_intake.STATUS_DONE, "done"),
     ]:
         assert rfp_intake.API_STATUS_BY_DB_STATUS[db_status] == api_status
 
